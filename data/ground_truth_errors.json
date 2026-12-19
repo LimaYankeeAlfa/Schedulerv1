@@ -1,0 +1,464 @@
+{
+  "seed": 42,
+  "errors": [
+    {
+      "error_id": "ERR-1-0001",
+      "severity": "hard",
+      "category": "student_time_overlap",
+      "semester_id": 1,
+      "entity_id": "STU0003",
+      "section_ids": [
+        "S1-CS101-015",
+        "S1-CS302-004"
+      ],
+      "details": "Student STU0003 overlaps between S1-CS302-004 and S1-CS101-015 on Wed."
+    },
+    {
+      "error_id": "ERR-1-0002",
+      "severity": "hard",
+      "category": "missing_prerequisite",
+      "semester_id": 1,
+      "entity_id": "STU0001",
+      "section_ids": [
+        "S1-CS202-002"
+      ],
+      "details": "Student STU0001 enrolled in S1-CS202-002 (CS202) missing prereqs ['CS102']."
+    },
+    {
+      "error_id": "ERR-1-0003",
+      "severity": "soft",
+      "category": "long_empty_gap",
+      "semester_id": 1,
+      "entity_id": "STU0004",
+      "section_ids": [
+        "S1-CS304-020",
+        "S1-CS401-007"
+      ],
+      "details": "Student STU0004 has a 5-hour gap between S1-CS401-007 and S1-CS304-020 on Mon."
+    },
+    {
+      "error_id": "ERR-1-0004",
+      "severity": "soft",
+      "category": "excessive_daily_units",
+      "semester_id": 1,
+      "entity_id": "STU0008",
+      "section_ids": [
+        "S1-CS102-018",
+        "S1-ENG101-011",
+        "S1-MATH201-012",
+        "S1-MATH201-030"
+      ],
+      "details": "Student STU0008 has 12 units on Tue (> 9)."
+    },
+    {
+      "error_id": "ERR-2-0005",
+      "severity": "hard",
+      "category": "student_time_overlap",
+      "semester_id": 2,
+      "entity_id": "STU0003",
+      "section_ids": [
+        "S2-CS202-012",
+        "S2-CS302-002"
+      ],
+      "details": "Student STU0003 overlaps between S2-CS302-002 and S2-CS202-012 on Thu."
+    },
+    {
+      "error_id": "ERR-2-0006",
+      "severity": "hard",
+      "category": "missing_prerequisite",
+      "semester_id": 2,
+      "entity_id": "STU0001",
+      "section_ids": [
+        "S2-CS301-001"
+      ],
+      "details": "Student STU0001 enrolled in S2-CS301-001 (CS301) missing prereqs ['CS201']."
+    },
+    {
+      "error_id": "ERR-2-0007",
+      "severity": "soft",
+      "category": "long_empty_gap",
+      "semester_id": 2,
+      "entity_id": "STU0002",
+      "section_ids": [
+        "S2-CS201-023",
+        "S2-MATH201-010"
+      ],
+      "details": "Student STU0002 has a 3-hour gap between S2-MATH201-010 and S2-CS201-023 on Wed."
+    },
+    {
+      "error_id": "ERR-2-0008",
+      "severity": "soft",
+      "category": "excessive_daily_units",
+      "semester_id": 2,
+      "entity_id": "STU0004",
+      "section_ids": [
+        "S2-CS303-003",
+        "S2-CS404-008",
+        "S2-ENG101-021",
+        "S2-MATH101-022"
+      ],
+      "details": "Student STU0004 has 12 units on Mon (> 9)."
+    },
+    {
+      "error_id": "ERR-3-0009",
+      "severity": "hard",
+      "category": "student_time_overlap",
+      "semester_id": 3,
+      "entity_id": "STU0003",
+      "section_ids": [
+        "S3-CS101-015",
+        "S3-CS304-005"
+      ],
+      "details": "Student STU0003 overlaps between S3-CS304-005 and S3-CS101-015 on Fri."
+    },
+    {
+      "error_id": "ERR-3-0010",
+      "severity": "hard",
+      "category": "missing_prerequisite",
+      "semester_id": 3,
+      "entity_id": "STU0001",
+      "section_ids": [
+        "S3-CS301-002"
+      ],
+      "details": "Student STU0001 enrolled in S3-CS301-002 (CS301) missing prereqs ['CS201']."
+    },
+    {
+      "error_id": "ERR-3-0011",
+      "severity": "soft",
+      "category": "long_empty_gap",
+      "semester_id": 3,
+      "entity_id": "STU0002",
+      "section_ids": [
+        "S3-CS102-001",
+        "S3-CS202-012"
+      ],
+      "details": "Student STU0002 has a 7-hour gap between S3-CS202-012 and S3-CS102-001 on Fri."
+    },
+    {
+      "error_id": "ERR-3-0012",
+      "severity": "soft",
+      "category": "excessive_daily_units",
+      "semester_id": 3,
+      "entity_id": "STU0004",
+      "section_ids": [
+        "S3-CS202-026",
+        "S3-CS301-002",
+        "S3-MATH101-014",
+        "S3-MATH101-024"
+      ],
+      "details": "Student STU0004 has 12 units on Tue (> 9)."
+    },
+    {
+      "error_id": "ERR-4-0013",
+      "severity": "hard",
+      "category": "student_time_overlap",
+      "semester_id": 4,
+      "entity_id": "STU0004",
+      "section_ids": [
+        "S4-CS401-022",
+        "S4-CS404-009"
+      ],
+      "details": "Student STU0004 overlaps between S4-CS404-009 and S4-CS401-022 on Wed."
+    },
+    {
+      "error_id": "ERR-4-0014",
+      "severity": "hard",
+      "category": "missing_prerequisite",
+      "semester_id": 4,
+      "entity_id": "STU0001",
+      "section_ids": [
+        "S4-CS301-002"
+      ],
+      "details": "Student STU0001 enrolled in S4-CS301-002 (CS301) missing prereqs ['CS201']."
+    },
+    {
+      "error_id": "ERR-4-0015",
+      "severity": "soft",
+      "category": "long_empty_gap",
+      "semester_id": 4,
+      "entity_id": "STU0002",
+      "section_ids": [
+        "S4-ENG101-015",
+        "S4-MATH201-010"
+      ],
+      "details": "Student STU0002 has a 7-hour gap between S4-MATH201-010 and S4-ENG101-015 on Fri."
+    },
+    {
+      "error_id": "ERR-4-0016",
+      "severity": "soft",
+      "category": "excessive_daily_units",
+      "semester_id": 4,
+      "entity_id": "STU0008",
+      "section_ids": [
+        "S4-CS102-018",
+        "S4-CS202-014",
+        "S4-CS203-033",
+        "S4-CS404-009"
+      ],
+      "details": "Student STU0008 has 12 units on Wed (> 9)."
+    },
+    {
+      "error_id": "ERR-5-0017",
+      "severity": "hard",
+      "category": "student_time_overlap",
+      "semester_id": 5,
+      "entity_id": "STU0003",
+      "section_ids": [
+        "S5-CS202-022",
+        "S5-CS302-004"
+      ],
+      "details": "Student STU0003 overlaps between S5-CS302-004 and S5-CS202-022 on Thu."
+    },
+    {
+      "error_id": "ERR-5-0018",
+      "severity": "hard",
+      "category": "missing_prerequisite",
+      "semester_id": 5,
+      "entity_id": "STU0001",
+      "section_ids": [
+        "S5-CS201-002"
+      ],
+      "details": "Student STU0001 enrolled in S5-CS201-002 (CS201) missing prereqs ['CS101']."
+    },
+    {
+      "error_id": "ERR-5-0019",
+      "severity": "soft",
+      "category": "long_empty_gap",
+      "semester_id": 5,
+      "entity_id": "STU0002",
+      "section_ids": [
+        "S5-CS203-033",
+        "S5-ENG101-020"
+      ],
+      "details": "Student STU0002 has a 4-hour gap between S5-CS203-033 and S5-ENG101-020 on Tue."
+    },
+    {
+      "error_id": "ERR-5-0020",
+      "severity": "soft",
+      "category": "excessive_daily_units",
+      "semester_id": 5,
+      "entity_id": "STU0004",
+      "section_ids": [
+        "S5-CS203-033",
+        "S5-CS402-008",
+        "S5-CS403-009",
+        "S5-ENG101-020"
+      ],
+      "details": "Student STU0004 has 12 units on Tue (> 9)."
+    },
+    {
+      "error_id": "ERR-6-0021",
+      "severity": "hard",
+      "category": "student_time_overlap",
+      "semester_id": 6,
+      "entity_id": "STU0003",
+      "section_ids": [
+        "S6-CS101-017",
+        "S6-CS302-005"
+      ],
+      "details": "Student STU0003 overlaps between S6-CS302-005 and S6-CS101-017 on Thu."
+    },
+    {
+      "error_id": "ERR-6-0022",
+      "severity": "hard",
+      "category": "student_time_overlap",
+      "semester_id": 6,
+      "entity_id": "STU0011",
+      "section_ids": [
+        "S6-CS202-028",
+        "S6-CS304-007"
+      ],
+      "details": "Student STU0011 overlaps between S6-CS304-007 and S6-CS202-028 on Thu."
+    },
+    {
+      "error_id": "ERR-6-0023",
+      "severity": "hard",
+      "category": "instructor_time_overlap",
+      "semester_id": 6,
+      "entity_id": "INST001",
+      "section_ids": [
+        "S6-CS401-008",
+        "S6-STAT201-013"
+      ],
+      "details": "Instructor INST001 double-booked for S6-CS401-008 and S6-STAT201-013 on Fri."
+    },
+    {
+      "error_id": "ERR-6-0024",
+      "severity": "hard",
+      "category": "instructor_time_overlap",
+      "semester_id": 6,
+      "entity_id": "INST001",
+      "section_ids": [
+        "S6-CS402-009",
+        "S6-ENG101-016"
+      ],
+      "details": "Instructor INST001 double-booked for S6-CS402-009 and S6-ENG101-016 on Fri."
+    },
+    {
+      "error_id": "ERR-6-0025",
+      "severity": "hard",
+      "category": "room_time_overlap",
+      "semester_id": 6,
+      "entity_id": "A101",
+      "section_ids": [
+        "S6-CS304-029",
+        "S6-CS403-010"
+      ],
+      "details": "Room A101 double-booked for S6-CS403-010 and S6-CS304-029 on Wed."
+    },
+    {
+      "error_id": "ERR-6-0026",
+      "severity": "hard",
+      "category": "room_time_overlap",
+      "semester_id": 6,
+      "entity_id": "A101",
+      "section_ids": [
+        "S6-CS102-014",
+        "S6-ENG101-025"
+      ],
+      "details": "Room A101 double-booked for S6-CS102-014 and S6-ENG101-025 on Wed."
+    },
+    {
+      "error_id": "ERR-6-0027",
+      "severity": "hard",
+      "category": "room_under_capacity",
+      "semester_id": 6,
+      "entity_id": "A-SMLAB1",
+      "section_ids": [
+        "S6-CS101-001"
+      ],
+      "details": "Section S6-CS101-001 has 32 students in room A-SMLAB1 (capacity 4)."
+    },
+    {
+      "error_id": "ERR-6-0028",
+      "severity": "hard",
+      "category": "room_under_capacity",
+      "semester_id": 6,
+      "entity_id": "A-SMLAB1",
+      "section_ids": [
+        "S6-CS201-002"
+      ],
+      "details": "Section S6-CS201-002 has 32 students in room A-SMLAB1 (capacity 4)."
+    },
+    {
+      "error_id": "ERR-6-0029",
+      "severity": "hard",
+      "category": "lab_in_non_lab_room",
+      "semester_id": 6,
+      "entity_id": "S6-CS201-019",
+      "section_ids": [
+        "S6-CS201-019"
+      ],
+      "details": "Lab course CS201 section S6-CS201-019 placed in non-lab room A101."
+    },
+    {
+      "error_id": "ERR-6-0030",
+      "severity": "hard",
+      "category": "lab_in_non_lab_room",
+      "semester_id": 6,
+      "entity_id": "S6-CS302-021",
+      "section_ids": [
+        "S6-CS302-021"
+      ],
+      "details": "Lab course CS302 section S6-CS302-021 placed in non-lab room A101."
+    },
+    {
+      "error_id": "ERR-6-0031",
+      "severity": "hard",
+      "category": "missing_prerequisite",
+      "semester_id": 6,
+      "entity_id": "STU0001",
+      "section_ids": [
+        "S6-CS202-003"
+      ],
+      "details": "Student STU0001 enrolled in S6-CS202-003 (CS202) missing prereqs ['CS102']."
+    },
+    {
+      "error_id": "ERR-6-0032",
+      "severity": "hard",
+      "category": "missing_prerequisite",
+      "semester_id": 6,
+      "entity_id": "STU0002",
+      "section_ids": [
+        "S6-CS301-004"
+      ],
+      "details": "Student STU0002 enrolled in S6-CS301-004 (CS301) missing prereqs ['CS201']."
+    },
+    {
+      "error_id": "ERR-6-0033",
+      "severity": "soft",
+      "category": "long_empty_gap",
+      "semester_id": 6,
+      "entity_id": "STU0004",
+      "section_ids": [
+        "S6-CS404-011",
+        "S6-PHYS101-033"
+      ],
+      "details": "Student STU0004 has a 4-hour gap between S6-CS404-011 and S6-PHYS101-033 on Thu."
+    },
+    {
+      "error_id": "ERR-6-0034",
+      "severity": "soft",
+      "category": "long_empty_gap",
+      "semester_id": 6,
+      "entity_id": "STU0006",
+      "section_ids": [
+        "S6-CS102-018",
+        "S6-STAT201-013"
+      ],
+      "details": "Student STU0006 has a 4-hour gap between S6-STAT201-013 and S6-CS102-018 on Fri."
+    },
+    {
+      "error_id": "ERR-6-0035",
+      "severity": "soft",
+      "category": "far_apart_back_to_back",
+      "semester_id": 6,
+      "entity_id": "STU0005",
+      "section_ids": [
+        "S6-CS102-018",
+        "S6-ENG101-016"
+      ],
+      "details": "Student STU0005 has back-to-back classes S6-ENG101-016 (A102) and S6-CS102-018 (C301) on Fri (distance 301.5 > 200.0)."
+    },
+    {
+      "error_id": "ERR-6-0036",
+      "severity": "soft",
+      "category": "far_apart_back_to_back",
+      "semester_id": 6,
+      "entity_id": "STU0007",
+      "section_ids": [
+        "S6-CS302-005",
+        "S6-PHYS101-033"
+      ],
+      "details": "Student STU0007 has back-to-back classes S6-CS302-005 (A-LAB2) and S6-PHYS101-033 (C-LAB1) on Thu (distance 295.2 > 200.0)."
+    },
+    {
+      "error_id": "ERR-6-0037",
+      "severity": "soft",
+      "category": "excessive_daily_units",
+      "semester_id": 6,
+      "entity_id": "STU0008",
+      "section_ids": [
+        "S6-CS201-019",
+        "S6-CS301-004",
+        "S6-MATH101-012",
+        "S6-MATH101-026"
+      ],
+      "details": "Student STU0008 has 12 units on Mon (> 9)."
+    },
+    {
+      "error_id": "ERR-6-0038",
+      "severity": "soft",
+      "category": "excessive_daily_units",
+      "semester_id": 6,
+      "entity_id": "STU0012",
+      "section_ids": [
+        "S6-CS201-019",
+        "S6-CS301-004",
+        "S6-MATH101-012",
+        "S6-MATH101-026"
+      ],
+      "details": "Student STU0012 has 12 units on Mon (> 9)."
+    }
+  ]
+}

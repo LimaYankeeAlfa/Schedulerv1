@@ -1,0 +1,212 @@
+{
+  "seed": 42,
+  "num_semesters": 6,
+  "optimizer_time_limit": 8.0,
+  "error_recall": {
+    "hard_recall": 1.0,
+    "hard_precision": 1.0,
+    "overall_precision": 0.95,
+    "overall_recall": 1.0,
+    "overall_f1": 0.9743589743589743,
+    "per_category": {
+      "student_time_overlap": {
+        "tp": 7,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "instructor_time_overlap": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "room_time_overlap": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "room_under_capacity": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "lab_in_non_lab_room": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "missing_prerequisite": {
+        "tp": 7,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "long_empty_gap": {
+        "tp": 7,
+        "fp": 2,
+        "fn": 0,
+        "precision": 0.7777777777777778,
+        "recall": 1.0,
+        "f1": 0.8750000000000001
+      },
+      "far_apart_back_to_back": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      },
+      "excessive_daily_units": {
+        "tp": 7,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    }
+  },
+  "before_after": {
+    "semester_id": 6,
+    "status": "OPTIMAL",
+    "solve_time_seconds": 1.4837,
+    "dropped_count": 2,
+    "moved_count": 17,
+    "before": {
+      "hard_error_count": 12,
+      "soft_error_count": 6,
+      "avg_gap_hours": 1.5669,
+      "overloaded_student_days": 2,
+      "far_back_to_back_count": 2,
+      "room_utilization": 0.042
+    },
+    "after": {
+      "hard_error_count": 0,
+      "soft_error_count": 0,
+      "avg_gap_hours": 0.0,
+      "overloaded_student_days": 0,
+      "far_back_to_back_count": 0,
+      "room_utilization": 0.044
+    }
+  },
+  "scaling": [
+    {
+      "num_students": 100,
+      "num_sections": 18,
+      "generate_seconds": 0.098698,
+      "check_seconds": 0.001236,
+      "optimize_seconds": 0.303566,
+      "status": "OPTIMAL",
+      "before_hard_errors": 10,
+      "after_hard_errors": 0,
+      "before_soft_errors": 5,
+      "after_soft_errors": 0,
+      "before_avg_gap_hours": 0.8,
+      "after_avg_gap_hours": 0.0,
+      "before_room_utilization": 0.023,
+      "after_room_utilization": 0.024
+    },
+    {
+      "num_students": 300,
+      "num_sections": 50,
+      "generate_seconds": 0.129195,
+      "check_seconds": 0.002882,
+      "optimize_seconds": 1.190069,
+      "status": "OPTIMAL",
+      "before_hard_errors": 12,
+      "after_hard_errors": 0,
+      "before_soft_errors": 40,
+      "after_soft_errors": 0,
+      "before_avg_gap_hours": 1.0149,
+      "after_avg_gap_hours": 0.0,
+      "before_room_utilization": 0.062,
+      "after_room_utilization": 0.064
+    },
+    {
+      "num_students": 600,
+      "num_sections": 82,
+      "generate_seconds": 0.261173,
+      "check_seconds": 0.007393,
+      "optimize_seconds": 7.238112,
+      "status": "FEASIBLE",
+      "before_hard_errors": 12,
+      "after_hard_errors": 0,
+      "before_soft_errors": 11,
+      "after_soft_errors": 2,
+      "before_avg_gap_hours": 1.065,
+      "after_avg_gap_hours": 0.4375,
+      "before_room_utilization": 0.0808,
+      "after_room_utilization": 0.0832
+    },
+    {
+      "num_students": 1000,
+      "num_sections": 139,
+      "generate_seconds": 0.614754,
+      "check_seconds": 0.012175,
+      "optimize_seconds": 8.010349,
+      "status": "FEASIBLE",
+      "before_hard_errors": 12,
+      "after_hard_errors": 0,
+      "before_soft_errors": 8,
+      "after_soft_errors": 4,
+      "before_avg_gap_hours": 0.8979,
+      "after_avg_gap_hours": 0.8261,
+      "before_room_utilization": 0.0994,
+      "after_room_utilization": 0.1006
+    }
+  ],
+  "ml_summary": {
+    "demand_model": {
+      "model_name": "Ridge",
+      "train_semesters": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "test_semester": 6,
+      "metrics": {
+        "mae": 1.6827835131982474,
+        "rmse": 2.175303169325004,
+        "r2": 0.9758684492055147,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0
+      }
+    },
+    "risk_model": {
+      "model_name": "LogisticRegression",
+      "train_semesters": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "test_semester": 6,
+      "metrics": {
+        "precision": 0.2727272727272727,
+        "recall": 0.4,
+        "f1": 0.32432432432432434,
+        "roc_auc": 0.6502941176470589
+      }
+    }
+  }
+}
