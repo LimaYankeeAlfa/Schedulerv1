@@ -25,6 +25,11 @@ SOFT_ERROR_TYPES: tuple[str, ...] = (
     "excessive_daily_units",
 )
 
+DISRUPTION_HARD_ERROR_TYPES: tuple[str, ...] = (
+    "inactive_instructor",
+    "dropped_student_enrolled",
+)
+
 
 @dataclass
 class Course:
@@ -65,6 +70,7 @@ class Room:
     y: float
     capacity: int
     is_lab: bool
+    floor: int = 1
 
     def distance_to(self, other: Room) -> float:
         return math.hypot(self.x - other.x, self.y - other.y)
@@ -77,6 +83,7 @@ class Room:
             "y": float(self.y),
             "capacity": int(self.capacity),
             "is_lab": bool(self.is_lab),
+            "floor": int(self.floor),
         }
 
     @classmethod
@@ -88,6 +95,7 @@ class Room:
             y=float(data["y"]),
             capacity=int(data["capacity"]),
             is_lab=bool(data["is_lab"]),
+            floor=int(data.get("floor", 1)),
         )
 
 
@@ -96,12 +104,14 @@ class Instructor:
     instructor_id: str
     name: str
     department: str
+    is_active: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "instructor_id": self.instructor_id,
             "name": self.name,
             "department": self.department,
+            "is_active": bool(self.is_active),
         }
 
     @classmethod
@@ -110,6 +120,7 @@ class Instructor:
             instructor_id=str(data["instructor_id"]),
             name=str(data["name"]),
             department=str(data["department"]),
+            is_active=bool(data.get("is_active", True)),
         )
 
 
@@ -120,6 +131,7 @@ class Student:
     year_level: int
     completed_courses: list[str]
     block_id: str | None
+    is_dropped: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -128,6 +140,7 @@ class Student:
             "year_level": int(self.year_level),
             "completed_courses": list(self.completed_courses),
             "block_id": self.block_id,
+            "is_dropped": bool(self.is_dropped),
         }
 
     @classmethod
@@ -139,6 +152,7 @@ class Student:
             year_level=int(data["year_level"]),
             completed_courses=[str(c) for c in data["completed_courses"]],
             block_id=None if block_id is None else str(block_id),
+            is_dropped=bool(data.get("is_dropped", False)),
         )
 
 
@@ -152,6 +166,7 @@ class Section:
     start_hour: int
     end_hour: int
     student_ids: list[str]
+    is_pinned: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -163,6 +178,7 @@ class Section:
             "start_hour": int(self.start_hour),
             "end_hour": int(self.end_hour),
             "student_ids": list(self.student_ids),
+            "is_pinned": bool(self.is_pinned),
         }
 
     @classmethod
@@ -176,6 +192,7 @@ class Section:
             start_hour=int(data["start_hour"]),
             end_hour=int(data["end_hour"]),
             student_ids=[str(s) for s in data["student_ids"]],
+            is_pinned=bool(data.get("is_pinned", False)),
         )
 
 

@@ -418,7 +418,7 @@
         "S6-CS102-018",
         "S6-ENG101-016"
       ],
-      "details": "Student STU0005 has back-to-back classes S6-ENG101-016 (A102) and S6-CS102-018 (C301) on Fri (distance 301.5 > 200.0)."
+      "details": "Student STU0005 has back-to-back classes S6-ENG101-016 (A102) and S6-CS102-018 (C301) on Fri (distance 325.0 > 200.0)."
     },
     {
       "error_id": "ERR-6-0036",
@@ -430,7 +430,7 @@
         "S6-CS302-005",
         "S6-PHYS101-033"
       ],
-      "details": "Student STU0007 has back-to-back classes S6-CS302-005 (A-LAB2) and S6-PHYS101-033 (C-LAB1) on Thu (distance 295.2 > 200.0)."
+      "details": "Student STU0007 has back-to-back classes S6-CS302-005 (A-LAB2) and S6-PHYS101-033 (C-LAB1) on Thu (distance 355.3 > 200.0)."
     },
     {
       "error_id": "ERR-6-0037",

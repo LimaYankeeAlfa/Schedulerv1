@@ -73,6 +73,7 @@ def check_schedule(schedule: SemesterSchedule) -> list[DetectedError]:
     sem_id = int(schedule.semester_id)
     course_by_id = {c.course_id: c for c in schedule.courses}
     room_by_id = {r.room_id: r for r in schedule.rooms}
+    instructor_by_id = {i.instructor_id: i for i in schedule.instructors}
     student_by_id = {s.student_id: s for s in schedule.students}
 
     errors: list[DetectedError] = []
@@ -128,6 +129,50 @@ def check_schedule(schedule: SemesterSchedule) -> list[DetectedError]:
                 ),
             )
 
+        if not sec.instructor_id:
+            record(
+                severity="hard",
+                category="inactive_instructor",
+                entity_id=sec.section_id,
+                section_ids=[sec.section_id],
+                details=f"Section {sec.section_id} has no assigned instructor.",
+            )
+        elif sec.instructor_id not in instructor_by_id:
+            record(
+                severity="hard",
+                category="inactive_instructor",
+                entity_id=sec.instructor_id,
+                section_ids=[sec.section_id],
+                details=(
+                    f"Section {sec.section_id} references unknown instructor "
+                    f"{sec.instructor_id}."
+                ),
+            )
+        elif not instructor_by_id[sec.instructor_id].is_active:
+            record(
+                severity="hard",
+                category="inactive_instructor",
+                entity_id=sec.instructor_id,
+                section_ids=[sec.section_id],
+                details=(
+                    f"Section {sec.section_id} is assigned to inactive instructor "
+                    f"{sec.instructor_id}."
+                ),
+            )
+
+        for sid in sorted(set(sec.student_ids)):
+            student = student_by_id.get(sid)
+            if student is not None and student.is_dropped:
+                record(
+                    severity="hard",
+                    category="dropped_student_enrolled",
+                    entity_id=sid,
+                    section_ids=[sec.section_id],
+                    details=(
+                        f"Dropped student {sid} is enrolled in section {sec.section_id}."
+                    ),
+                )
+
         if course.prereqs:
             for sid in sorted(set(sec.student_ids)):
                 student = student_by_id.get(sid)
@@ -171,7 +216,7 @@ def check_schedule(schedule: SemesterSchedule) -> list[DetectedError]:
                     ),
                 )
 
-            if sec_a.instructor_id == sec_b.instructor_id:
+            if sec_a.instructor_id and sec_a.instructor_id == sec_b.instructor_id:
                 record(
                     severity="hard",
                     category="instructor_time_overlap",
@@ -270,8 +315,7 @@ def summarize_schedule_metrics(schedule: SemesterSchedule) -> dict[str, Any]:
     detected = check_schedule(schedule)
     counts_by_category: dict[str, int] = {cat: 0 for cat in ALL_ERROR_TYPES}
     for err in detected:
-        if err.category in counts_by_category:
-            counts_by_category[err.category] += 1
+        counts_by_category[err.category] = counts_by_category.get(err.category, 0) + 1
 
     hard_error_count = sum(1 for err in detected if err.severity == "hard")
     soft_error_count = sum(1 for err in detected if err.severity == "soft")

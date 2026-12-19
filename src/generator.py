@@ -63,42 +63,43 @@ def _build_courses() -> list[Course]:
 
 def _build_rooms(num_students: int) -> list[Room]:
     rooms: list[Room] = [
-        # Bldg-A (Main Hall, close cluster around 0..40, 0..30)
-        Room("A101", "Bldg-A", 10.0, 10.0, 45, False),
-        Room("A102", "Bldg-A", 20.0, 10.0, 45, False),
-        Room("A103", "Bldg-A", 30.0, 15.0, 50, False),
-        Room("A104", "Bldg-A", 15.0, 25.0, 50, False),
-        Room("A105", "Bldg-A", 35.0, 25.0, 40, False),
-        Room("A-LAB1", "Bldg-A", 25.0, 20.0, 40, True),
-        Room("A-LAB2", "Bldg-A", 40.0, 15.0, 40, True),
-        # Bldg-B (Science Wing, close to Bldg-A, distance ~60..95 < 100)
-        Room("B201", "Bldg-B", 70.0, 20.0, 45, False),
-        Room("B202", "Bldg-B", 80.0, 25.0, 50, False),
-        Room("B203", "Bldg-B", 75.0, 35.0, 45, False),
-        Room("B-LAB1", "Bldg-B", 85.0, 30.0, 40, True),
-        Room("B-LAB2", "Bldg-B", 90.0, 40.0, 40, True),
-        # Bldg-C (Engineering Annex, far > 250 from Bldg-A and Bldg-B)
-        Room("C301", "Bldg-C", 320.0, 40.0, 45, False),
-        Room("C302", "Bldg-C", 335.0, 55.0, 50, False),
-        Room("C-LAB1", "Bldg-C", 330.0, 70.0, 40, True),
-        # Bldg-D (North Campus Lab, far > 250 from Bldg-A, Bldg-B, Bldg-C)
-        Room("D401", "Bldg-D", 30.0, 330.0, 45, False),
-        Room("D-LAB1", "Bldg-D", 45.0, 340.0, 40, True),
+        # Bldg-A (Main Hall, floors 1-2, 2D grid around x=10..40, y=10..25; intra-bldg < 100)
+        Room("A101", "Bldg-A", 10.0, 10.0, 45, False, floor=1),
+        Room("A102", "Bldg-A", 25.0, 10.0, 45, False, floor=1),
+        Room("A103", "Bldg-A", 40.0, 10.0, 50, False, floor=1),
+        Room("A104", "Bldg-A", 10.0, 10.0, 50, False, floor=2),
+        Room("A105", "Bldg-A", 25.0, 10.0, 40, False, floor=2),
+        Room("A-LAB1", "Bldg-A", 10.0, 25.0, 40, True, floor=1),
+        Room("A-LAB2", "Bldg-A", 10.0, 25.0, 40, True, floor=2),
+        # Bldg-B (Science Wing, floors 1-2, far > 250 from Bldg-A, Bldg-C, Bldg-D)
+        Room("B201", "Bldg-B", 350.0, 350.0, 45, False, floor=1),
+        Room("B202", "Bldg-B", 365.0, 350.0, 50, False, floor=1),
+        Room("B203", "Bldg-B", 350.0, 350.0, 45, False, floor=2),
+        Room("B-LAB1", "Bldg-B", 350.0, 365.0, 40, True, floor=1),
+        Room("B-LAB2", "Bldg-B", 365.0, 350.0, 40, True, floor=2),
+        # Bldg-C (Engineering Annex, floors 1-2, far > 250 from Bldg-A, Bldg-B, Bldg-D)
+        Room("C301", "Bldg-C", 350.0, 10.0, 45, False, floor=1),
+        Room("C302", "Bldg-C", 350.0, 10.0, 50, False, floor=2),
+        Room("C-LAB1", "Bldg-C", 365.0, 10.0, 40, True, floor=1),
+        # Bldg-D (North Campus Lab, floors 1-2, far > 250 from Bldg-A, Bldg-B, Bldg-C)
+        Room("D401", "Bldg-D", 10.0, 350.0, 45, False, floor=1),
+        Room("D-LAB1", "Bldg-D", 10.0, 350.0, 40, True, floor=2),
         # Small rooms available for small sections or under-capacity error injection
-        Room("A-SM1", "Bldg-A", 12.0, 18.0, 12, False),
-        Room("B-SM1", "Bldg-B", 72.0, 28.0, 4, False),
-        Room("A-SMLAB1", "Bldg-A", 28.0, 28.0, 4, True),
+        Room("A-SM1", "Bldg-A", 25.0, 25.0, 12, False, floor=1),
+        Room("B-SM1", "Bldg-B", 350.0, 365.0, 4, False, floor=2),
+        Room("A-SMLAB1", "Bldg-A", 25.0, 25.0, 4, True, floor=2),
     ]
 
     extra_batches = max(0, (num_students - 250) // 250)
     for batch in range(1, extra_batches + 1):
+        floor_num = 2 + batch
         rooms.extend(
             [
-                Room(f"A{110 + batch}1", "Bldg-A", 15.0 + batch, 12.0, 50, False),
-                Room(f"A{110 + batch}2", "Bldg-A", 22.0 + batch, 18.0, 50, False),
-                Room(f"B{210 + batch}1", "Bldg-B", 72.0 + batch, 22.0, 50, False),
-                Room(f"A-LAB{2 + batch}", "Bldg-A", 32.0 + batch, 20.0, 45, True),
-                Room(f"B-LAB{2 + batch}", "Bldg-B", 82.0 + batch, 32.0, 45, True),
+                Room(f"A{110 + batch}1", "Bldg-A", 10.0, 10.0, 50, False, floor=floor_num),
+                Room(f"A{110 + batch}2", "Bldg-A", 25.0, 10.0, 50, False, floor=floor_num),
+                Room(f"B{210 + batch}1", "Bldg-B", 350.0, 350.0, 50, False, floor=floor_num),
+                Room(f"A-LAB{2 + batch}", "Bldg-A", 10.0, 25.0, 45, True, floor=floor_num),
+                Room(f"B-LAB{2 + batch}", "Bldg-B", 365.0, 350.0, 45, True, floor=floor_num),
             ]
         )
     return rooms
