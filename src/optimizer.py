@@ -9,6 +9,10 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from src.checker import summarize_schedule_metrics
+from src.irregular_resolver import (
+    reassign_irregular_sections,
+    suggest_replacement_courses,
+)
 from src.models import (
     DAYS,
     HOURS,
@@ -18,6 +22,7 @@ from src.models import (
     MAX_GAP_HOURS,
     Section,
     SemesterSchedule,
+    Student,
 )
 
 DAY_TO_INDEX: dict[str, int] = {day: idx for idx, day in enumerate(DAYS)}
@@ -45,6 +50,8 @@ class OptimizationResult:
     moved_sections: list[dict[str, Any]]
     reassigned_instructors: list[dict[str, str]] = field(default_factory=list)
     unstaffable_sections: list[str] = field(default_factory=list)
+    switched_irregular_sections: list[dict[str, Any]] = field(default_factory=list)
+    replacement_suggestions: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -57,10 +64,18 @@ class OptimizationResult:
             "moved_sections": [dict(item) for item in self.moved_sections],
             "reassigned_instructors": [dict(item) for item in self.reassigned_instructors],
             "unstaffable_sections": list(self.unstaffable_sections),
+            "switched_irregular_sections": [
+                dict(item) for item in self.switched_irregular_sections
+            ],
+            "replacement_suggestions": [
+                copy.deepcopy(item) for item in self.replacement_suggestions
+            ],
             "dropped_count": len(self.dropped_enrollments),
             "moved_count": len(self.moved_sections),
             "reassigned_count": len(self.reassigned_instructors),
             "unstaffable_count": len(self.unstaffable_sections),
+            "switched_irregular_count": len(self.switched_irregular_sections),
+            "replacement_suggestion_count": len(self.replacement_suggestions),
         }
 
 
@@ -202,6 +217,8 @@ def _valid_pinned_slot(sec: Section) -> tuple[int, int] | None:
 
 def _build_weighted_student_groups(
     sections: list[Section],
+    student_by_id: dict[str, Student] | None = None,
+    irregular_weight_multiplier: int = 3,
 ) -> list[tuple[tuple[int, ...], int]]:
     """Deduplicate students with identical section-sets into weighted groups."""
     sections_by_student: dict[str, list[int]] = {}
@@ -209,9 +226,16 @@ def _build_weighted_student_groups(
         for sid in set(sec.student_ids):
             sections_by_student.setdefault(sid, []).append(i)
 
-    group_weights: Counter[tuple[int, ...]] = Counter(
-        tuple(sorted(sec_indices)) for sec_indices in sections_by_student.values() if sec_indices
-    )
+    irreg_weight = max(1, int(irregular_weight_multiplier))
+    group_weights: Counter[tuple[int, ...]] = Counter()
+    for sid, sec_indices in sections_by_student.items():
+        if not sec_indices:
+            continue
+        key = tuple(sorted(sec_indices))
+        student = student_by_id.get(sid) if student_by_id is not None else None
+        weight = irreg_weight if (student is not None and student.is_irregular) else 1
+        group_weights[key] += weight
+
     return sorted(group_weights.items())
 
 
@@ -830,6 +854,7 @@ def optimize_schedule(
     schedule: SemesterSchedule,
     time_limit_seconds: float = 15.0,
     seed: int = 42,
+    irregular_weight_multiplier: int = 3,
 ) -> OptimizationResult:
     """Repair hard violations and minimize soft penalties for a semester using CP-SAT."""
     t_start = time.perf_counter()
@@ -837,9 +862,7 @@ def optimize_schedule(
     working = copy.deepcopy(schedule)
 
     dropped_enrollments = _clean_enrollments(working)
-    sections = working.sections
-
-    if not sections:
+    if not working.sections:
         elapsed = time.perf_counter() - t_start
         after_metrics = summarize_schedule_metrics(working)
         return OptimizationResult(
@@ -852,7 +875,12 @@ def optimize_schedule(
             moved_sections=[],
             reassigned_instructors=[],
             unstaffable_sections=[],
+            switched_irregular_sections=[],
+            replacement_suggestions=[],
         )
+
+    working, switched_irregular_sections = reassign_irregular_sections(working)
+    sections = working.sections
 
     active_instructors = [inst for inst in working.instructors if inst.is_active]
     active_inst_ids = {inst.instructor_id for inst in active_instructors}
@@ -887,7 +915,12 @@ def optimize_schedule(
             sections[i].instructor_id = new_inst
         reassignment_indices = pinned_disrupted
 
-    weighted_groups = _build_weighted_student_groups(sections)
+    student_by_id = {s.student_id: s for s in working.students}
+    weighted_groups = _build_weighted_student_groups(
+        sections,
+        student_by_id=student_by_id,
+        irregular_weight_multiplier=irregular_weight_multiplier,
+    )
 
     stage1_limit = max(0.5, float(time_limit_seconds) * 0.85)
     stage1_status, assigned_slots, assigned_instructors = _solve_time_slots(
@@ -977,6 +1010,28 @@ def optimize_schedule(
         for i in preassigned_instructors:
             sections[i].instructor_id = orig_instructors[i]
 
+    replacement_suggestions: list[dict[str, Any]] = []
+    for entry in dropped_enrollments:
+        if entry.get("reason") != "missing_prerequisite":
+            continue
+        missing_raw = entry.get("missing_prereqs", "")
+        missing_list = [p for p in missing_raw.split(",") if p]
+        suggestions = suggest_replacement_courses(
+            working,
+            student_id=entry["student_id"],
+            dropped_course_id=entry["course_id"],
+            max_results=3,
+        )
+        replacement_suggestions.append(
+            {
+                "student_id": entry["student_id"],
+                "dropped_course_id": entry["course_id"],
+                "dropped_section_id": entry["section_id"],
+                "missing_prereqs": missing_list,
+                "suggestions": suggestions,
+            }
+        )
+
     solve_time_seconds = time.perf_counter() - t_start
     after_metrics = summarize_schedule_metrics(working)
 
@@ -990,4 +1045,6 @@ def optimize_schedule(
         moved_sections=moved_sections,
         reassigned_instructors=reassigned_instructors,
         unstaffable_sections=unstaffable_sections,
+        switched_irregular_sections=switched_irregular_sections,
+        replacement_suggestions=replacement_suggestions,
     )

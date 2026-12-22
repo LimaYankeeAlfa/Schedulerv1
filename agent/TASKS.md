@@ -70,6 +70,11 @@
   - *Deliverables:* Pure schedule operations for splitting overcrowded sections (`split_section` with balanced roster splitting and automatic valid room/teacher/slot assignment), merging under-enrolled sections of the same course (`merge_sections` with capacity check/room upgrade), and a priority student waitlist (`WaitlistEntry`, `add_to_waitlist`, `remove_from_waitlist`, `process_waitlist_for_open_seats` prioritizing irregular students while respecting prereqs and time overlaps); wired into plain-English controls in `src/dashboard.py` (**Manual Builder** and **Demand & Risk Scores**), plus automated tests in `tests/test_section_ops.py`.
   - *Done when:* `pytest tests/test_section_ops.py` verifies clean splits, merges, and waitlist auto-enrollment on open seats without introducing hard conflicts or mutating `data/*.json`, and `scripts\verify.bat` passes.
 
+- [x] **T-018:** Smart Irregular Student Resolver (`src/irregular_resolver.py`, `src/optimizer.py`, `src/dashboard.py`)
+  - *Deliverables:* Pure irregular-student resolution engine (`src/irregular_resolver.py`): (1) `reassign_irregular_sections` switches irregular students to conflict-free, lower-gap/lower-walk sections of the same course with spare capacity instead of forcing whole 30-student regular blocks to move, (2) `suggest_replacement_courses` and `apply_replacement_course` recommend and enroll eligible conflict-free replacement classes when a student lacks a prerequisite, and (3) CP-SAT optimizer integration (`src/optimizer.py`) running the section-switching pre-pass, boosting irregular student comfort weighting (`3x`), and recording `switched_irregular_sections` and `replacement_suggestions` on `OptimizationResult`; wired into plain-English controls in `src/dashboard.py` (**Manual Builder -> Students** and **Before / After Optimizer**), plus tests in `tests/test_irregular_resolver.py`, `tests/test_optimizer.py`, and `tests/test_dashboard.py`.
+  - *Done when:* `pytest tests/test_irregular_resolver.py tests/test_optimizer.py tests/test_dashboard.py` and `scripts\verify.bat` pass with 0 regressions, irregular overlaps/comfort issues resolve via section switching without disturbing regular blocks where alternatives exist, replacement suggestions satisfy all prerequisites and time constraints, and `data/*.json` stays untouched.
+
+
 
 
 

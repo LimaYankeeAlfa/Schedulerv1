@@ -13,8 +13,13 @@ from src.editor import (
     update_section,
 )
 from src.generator import generate_dataset, load_dataset
+from src.irregular_resolver import apply_replacement_course
 from src.models import Course, Instructor, Room, Section, SemesterSchedule, Student
-from src.optimizer import OptimizationResult, optimize_schedule
+from src.optimizer import (
+    OptimizationResult,
+    _build_weighted_student_groups,
+    optimize_schedule,
+)
 
 
 def test_optimize_latest_dirty_semester_from_saved_dataset() -> None:
@@ -248,3 +253,130 @@ def test_optimize_all_instructors_laid_off_reports_unstaffable_without_crashing(
     assert result.after_metrics["counts_by_category"]["room_time_overlap"] == 0
     assert result.after_metrics["counts_by_category"]["student_time_overlap"] == 0
     assert result.to_dict()["unstaffable_sections"] == result.unstaffable_sections
+
+
+def test_optimize_resolves_irregular_overlap_by_switching_without_moving_pinned_sections() -> None:
+    schedule = SemesterSchedule(
+        semester_id=1,
+        courses=[
+            Course("CS101", "Intro", 3, False, [], 1),
+            Course("MATH101", "Calc", 3, False, [], 1),
+        ],
+        rooms=[
+            Room("A101", "Bldg-A", 10.0, 10.0, 20, False, floor=1),
+            Room("A102", "Bldg-A", 20.0, 10.0, 20, False, floor=1),
+            Room("A103", "Bldg-A", 30.0, 10.0, 20, False, floor=1),
+        ],
+        instructors=[
+            Instructor("INST001", "Prof. One", "CS", is_active=True),
+            Instructor("INST002", "Prof. Two", "CS", is_active=True),
+            Instructor("INST003", "Prof. Three", "MATH", is_active=True),
+        ],
+        students=[
+            Student("REG-01", False, 1, [], "B1", is_dropped=False),
+            Student("REG-02", False, 1, [], "B2", is_dropped=False),
+            Student("IRREG-01", True, 2, [], None, is_dropped=False),
+        ],
+        sections=[
+            Section("S1-CS101-01", "CS101", "INST001", "A101", "Mon", 9, 11, ["REG-01", "IRREG-01"], is_pinned=True),
+            Section("S1-CS101-02", "CS101", "INST002", "A102", "Tue", 10, 12, ["REG-02"], is_pinned=True),
+            Section("S1-MATH101-01", "MATH101", "INST003", "A103", "Mon", 9, 11, ["IRREG-01"], is_pinned=True),
+        ],
+        student_outcomes={},
+    )
+
+    result = optimize_schedule(schedule, time_limit_seconds=5.0, seed=42)
+
+    assert result.status in ("OPTIMAL", "FEASIBLE")
+    assert result.before_metrics["counts_by_category"]["student_time_overlap"] == 1
+    assert result.after_metrics["hard_error_count"] == 0
+    assert len(result.switched_irregular_sections) == 1
+    assert result.switched_irregular_sections[0]["student_id"] == "IRREG-01"
+    assert result.switched_irregular_sections[0]["from_section_id"] == "S1-CS101-01"
+    assert result.switched_irregular_sections[0]["to_section_id"] == "S1-CS101-02"
+    # No pinned/regular block section had to move at all!
+    assert result.moved_sections == []
+
+    summary = result.to_dict()
+    assert summary["switched_irregular_count"] == 1
+    assert summary["switched_irregular_sections"] == result.switched_irregular_sections
+    json.dumps(summary)
+
+
+def test_optimize_populates_valid_enrollable_replacement_suggestions_for_missing_prereq() -> None:
+    bundle = load_dataset("data")
+    schedule = copy.deepcopy(bundle.clean_semesters[-1])
+
+    course_by_id = {c.course_id: c for c in schedule.courses}
+    prereq_sec = next(sec for sec in schedule.sections if course_by_id[sec.course_id].prereqs)
+
+    schedule, irregular = add_student(
+        schedule,
+        is_irregular=True,
+        year_level=2,
+        completed_courses=[],
+    )
+    schedule = enroll_student(schedule, irregular.student_id, prereq_sec.section_id)
+
+    result = optimize_schedule(schedule, time_limit_seconds=15.0, seed=42)
+
+    assert result.status in ("OPTIMAL", "FEASIBLE")
+    assert result.after_metrics["hard_error_count"] == 0
+
+    matching_entries = [
+        entry
+        for entry in result.replacement_suggestions
+        if entry["student_id"] == irregular.student_id
+        and entry["dropped_course_id"] == prereq_sec.course_id
+        and entry["dropped_section_id"] == prereq_sec.section_id
+    ]
+    assert len(matching_entries) == 1
+    entry = matching_entries[0]
+    assert entry["missing_prereqs"] == list(course_by_id[prereq_sec.course_id].prereqs)
+    assert len(entry["suggestions"]) > 0
+
+    # Every suggested replacement must be valid and enrollable with 0 resulting hard errors.
+    for sug in entry["suggestions"]:
+        enrolled = apply_replacement_course(
+            result.optimized_schedule,
+            student_id=irregular.student_id,
+            replacement_section_id=sug["section_id"],
+        )
+        hard_errors = [err for err in check_schedule(enrolled) if err.severity == "hard"]
+        assert hard_errors == []
+
+    summary = result.to_dict()
+    assert summary["replacement_suggestion_count"] == len(result.replacement_suggestions)
+    assert summary["replacement_suggestions"] == result.replacement_suggestions
+    json.dumps(summary)
+
+
+def test_irregular_weight_multiplier_prioritizes_irregular_students_and_preserves_scaling() -> None:
+    students = {
+        "REG-01": Student("REG-01", False, 1, [], "B1"),
+        "IRREG-01": Student("IRREG-01", True, 2, [], None),
+    }
+    sections = [
+        Section("S1", "CS101", "I1", "R1", "Mon", 8, 10, ["REG-01"]),
+        Section("S2", "CS102", "I2", "R2", "Mon", 10, 12, ["IRREG-01"]),
+    ]
+
+    weighted_default = _build_weighted_student_groups(
+        sections,
+        student_by_id=students,
+        irregular_weight_multiplier=3,
+    )
+    assert dict(weighted_default) == {(0,): 1, (1,): 3}
+
+    # Verify default irregular_weight_multiplier=3 preserves 0 hard errors & lower soft errors.
+    bundle = load_dataset("data")
+    dirty_schedule = bundle.dirty_semesters[-1]
+    result = optimize_schedule(
+        dirty_schedule,
+        time_limit_seconds=15.0,
+        seed=42,
+        irregular_weight_multiplier=3,
+    )
+    assert result.status in ("OPTIMAL", "FEASIBLE")
+    assert result.after_metrics["hard_error_count"] == 0
+    assert result.after_metrics["soft_error_count"] < result.before_metrics["soft_error_count"]

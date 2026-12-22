@@ -121,6 +121,11 @@ from src.io_export import (
     export_sections_to_csv,
     import_sections_from_csv,
 )
+from src.irregular_resolver import (
+    apply_replacement_course,
+    reassign_irregular_sections,
+    suggest_replacement_courses,
+)
 from src.ml_model import run_ml_pipeline
 from src.models import DAYS, DatasetBundle, HOURS, Room, SemesterSchedule
 from src.optimizer import OptimizationResult, optimize_schedule
@@ -562,6 +567,25 @@ def build_before_after_view(
             }
         )
 
+    for sw in getattr(opt_result, "switched_irregular_sections", []):
+        from_sec = sw["from_section_id"]
+        to_sec = sw["to_section_id"]
+        from_slot = sw.get("from_slot", "")
+        to_slot = sw.get("to_slot", "")
+        before_val = f"{from_sec} ({from_slot})" if from_slot else from_sec
+        after_val = f"{to_sec} ({to_slot})" if to_slot else to_sec
+        reason = sw.get("reason", "Switched to a better-fitting section")
+        change_rows.append(
+            {
+                "change_type": "irregular_section_switched",
+                "section_id": to_sec,
+                "course_id": sw["course_id"],
+                "before": before_val,
+                "after": after_val,
+                "details": f"Student {sw['student_id']}: {from_sec} -> {to_sec} ({reason})",
+            }
+        )
+
     changes_df = (
         pd.DataFrame(change_rows, columns=CHANGES_COLUMNS)
         if change_rows
@@ -912,6 +936,22 @@ def _run_and_commit_auto_clean(
             dropped_count=len(opt.dropped_enrollments),
             unstaffable_count=len(opt.unstaffable_sections),
         )
+        switched_count = len(getattr(opt, "switched_irregular_sections", []))
+        rep_sug_count = len(getattr(opt, "replacement_suggestions", []))
+        extra_notes: list[str] = []
+        if switched_count > 0:
+            seat_word = "seat" if switched_count == 1 else "seats"
+            extra_notes.append(
+                f"Switched {switched_count} irregular student {seat_word} to better sections"
+            )
+        if rep_sug_count > 0:
+            extra_notes.append(
+                "replacement class suggestions are ready in the Before / After Optimizer tab"
+            )
+        if extra_notes:
+            note_text = "; ".join(extra_notes)
+            note_text = note_text[0].upper() + note_text[1:] + "."
+            msg = f"{msg} {note_text}"
         level = (
             "warning"
             if (opt.unstaffable_sections or int(opt.after_metrics["hard_error_count"]) > 0)
@@ -1287,6 +1327,7 @@ def _render_manual_builder_tab(wb_state: WorkbenchState) -> None:
                         st.error(str(exc))
 
     with stu_col:
+        sel_student = None
         s_add, s_manage = st.columns(2)
         with s_add:
             st.markdown("#### Add a New Student")
@@ -1416,6 +1457,158 @@ def _render_manual_builder_tab(wb_state: WorkbenchState) -> None:
                     updated = reinstate_student(schedule, sel_student_id)
                     note = f"Reinstated student {sel_student_id}."
                     _commit_state(apply_edit(wb_state, updated, note), "success", note)
+
+        with st.expander(
+            "Irregular Student Helper (Smart Section Switch & Course Replacements)",
+            expanded=False,
+        ):
+            st.caption(
+                "Move irregular students into better-fitting open sections of their same courses "
+                "without changing class times or regular block schedules, or find eligible replacement classes."
+            )
+            if st.button(
+                "Smart-Switch Irregular Students to Better Sections",
+                key="mb_smart_switch_irregular_btn",
+                type="primary",
+            ):
+                updated_sched, switches = reassign_irregular_sections(schedule)
+                if switches:
+                    switched_students = len({sw["student_id"] for sw in switches})
+                    stu_word = "student" if switched_students == 1 else "students"
+                    sw_word = "switch" if len(switches) == 1 else "switches"
+                    note = (
+                        f"Switched {switched_students} irregular {stu_word} "
+                        f"({len(switches)} section {sw_word}) to better open sections "
+                        "without moving regular blocks."
+                    )
+                    _commit_state(apply_edit(wb_state, updated_sched, note), "success", note)
+                else:
+                    st.info("All irregular students are already in their best available sections.")
+
+            st.divider()
+            if sel_student is None:
+                st.info("Select a student above to find eligible replacement or extra classes.")
+            elif sel_student.is_dropped:
+                st.info(
+                    f"Student {sel_student.student_id} is currently dropped. "
+                    "Reinstate them above before enrolling them in a class."
+                )
+            else:
+                st.markdown(f"##### Course Suggestions for {format_student_friendly(sel_student)}")
+                completed_set = set(sel_student.completed_courses)
+                missing_prereq_secs: list[tuple[Any, list[str]]] = []
+                for sec in sorted(schedule.sections, key=lambda s: (s.course_id, s.section_id)):
+                    if sel_student.student_id not in sec.student_ids:
+                        continue
+                    c_obj = course_by_id.get(sec.course_id)
+                    if c_obj is None or not c_obj.prereqs:
+                        continue
+                    missing = [p for p in c_obj.prereqs if p not in completed_set]
+                    if missing:
+                        missing_prereq_secs.append((sec, missing))
+
+                remove_sec_id: str | None = None
+                dropped_course_for_lookup: str | None = None
+
+                if missing_prereq_secs:
+                    issue_parts = [
+                        f"{sec.course_id} ({sec.section_id}, missing {', '.join(missing)})"
+                        for sec, missing in missing_prereq_secs
+                    ]
+                    st.warning(
+                        f"Student {sel_student.student_id} is missing prerequisites for: "
+                        + "; ".join(issue_parts)
+                        + "."
+                    )
+                    missing_sec_by_id = {sec.section_id: (sec, missing) for sec, missing in missing_prereq_secs}
+                    replace_options = [sec.section_id for sec, _ in missing_prereq_secs] + [""]
+                    replace_key = f"mb_irreg_replace_sec_{sel_student.student_id}"
+                    if st.session_state.get(replace_key) not in replace_options:
+                        st.session_state[replace_key] = replace_options[0]
+                    chosen_replace_id = st.selectbox(
+                        "Class to Replace",
+                        options=replace_options,
+                        format_func=lambda sid: (
+                            "Keep current classes — Find a Replacement / Extra Class instead"
+                            if not sid
+                            else (
+                                f"Replace {missing_sec_by_id[sid][0].course_id} ({sid}) — "
+                                f"missing {', '.join(missing_sec_by_id[sid][1])}"
+                            )
+                        ),
+                        key=replace_key,
+                    )
+                    if chosen_replace_id:
+                        remove_sec_id = chosen_replace_id
+                        dropped_course_for_lookup = missing_sec_by_id[chosen_replace_id][0].course_id
+
+                if remove_sec_id is None:
+                    dropped_opts = [""] + course_options
+                    dropped_key = f"mb_irreg_dropped_course_{sel_student.student_id}"
+                    if st.session_state.get(dropped_key) not in dropped_opts:
+                        st.session_state[dropped_key] = ""
+                    chosen_dropped = st.selectbox(
+                        "Find a Replacement / Extra Class",
+                        options=dropped_opts,
+                        format_func=lambda cid: (
+                            "Any eligible open course (Extra Class)"
+                            if not cid
+                            else f"Replacing {_fmt_course(cid)}"
+                        ),
+                        key=dropped_key,
+                    )
+                    dropped_course_for_lookup = chosen_dropped or None
+
+                suggestions = suggest_replacement_courses(
+                    schedule,
+                    sel_student.student_id,
+                    dropped_course_id=dropped_course_for_lookup,
+                    max_results=3,
+                )
+                if not suggestions:
+                    st.info(
+                        f"No open, conflict-free classes with satisfied prerequisites are currently "
+                        f"available for student {sel_student.student_id}."
+                    )
+                else:
+                    btn_label = "Switch to This Class" if remove_sec_id else "Enroll in This Class"
+                    for sug_idx, sug in enumerate(suggestions):
+                        seat_word = "seat" if sug["spare_seats"] == 1 else "seats"
+                        info_c, btn_c = st.columns([3.0, 1.2])
+                        with info_c:
+                            st.markdown(
+                                f"**{sug['course_id']} — {sug['course_name']}** ({sug['units']} units) | "
+                                f"{sug['time_slot']} | Room {sug['room_id']} ({sug['building']}, Floor {sug['floor']}) | "
+                                f"Teacher: {sug['instructor_name']} | {sug['spare_seats']} open {seat_word}"
+                            )
+                            st.caption(sug["reason"])
+                        with btn_c:
+                            if st.button(
+                                btn_label,
+                                key=f"mb_irreg_apply_{sel_student.student_id}_{sug['section_id']}_{sug_idx}",
+                                width="stretch",
+                            ):
+                                try:
+                                    updated = apply_replacement_course(
+                                        schedule,
+                                        sel_student.student_id,
+                                        sug["section_id"],
+                                        remove_from_section_id=remove_sec_id,
+                                    )
+                                    if remove_sec_id is not None:
+                                        old_cid = sec_by_id[remove_sec_id].course_id
+                                        note = (
+                                            f"Switched student {sel_student.student_id} from "
+                                            f"{old_cid} ({remove_sec_id}) to {sug['course_id']} ({sug['section_id']})."
+                                        )
+                                    else:
+                                        note = (
+                                            f"Enrolled student {sel_student.student_id} in "
+                                            f"{sug['course_id']} ({sug['section_id']})."
+                                        )
+                                    _commit_state(apply_edit(wb_state, updated, note), "success", note)
+                                except ValueError as exc:
+                                    st.error(str(exc))
 
         with st.expander("Student Waitlist (Irregular Students Get Priority)", expanded=False):
             st.caption(
@@ -4077,13 +4270,17 @@ def main() -> None:
             status_plain = (
                 "Completed" if opt_result.status in ("OPTIMAL", "FEASIBLE") else opt_result.status
             )
-            o1, o2, o3, o4, o5, o6 = st.columns(6)
+            switched_irreg_list = getattr(opt_result, "switched_irregular_sections", [])
+            o1, o2, o3, o4 = st.columns(4)
             o1.metric("Result", status_plain)
             o2.metric("Time Taken", f"{opt_result.solve_time_seconds:.1f}s")
             o3.metric("Classes Moved", len(opt_result.moved_sections))
-            o4.metric("Teachers Reassigned", len(opt_result.reassigned_instructors))
-            o5.metric("Roster Cleanups", len(opt_result.dropped_enrollments))
-            o6.metric("Still Need Teacher", len(opt_result.unstaffable_sections))
+            o4.metric("Irregular Seat Switches", len(switched_irreg_list))
+
+            o5, o6, o7 = st.columns(3)
+            o5.metric("Teachers Reassigned", len(opt_result.reassigned_instructors))
+            o6.metric("Roster Cleanups", len(opt_result.dropped_enrollments))
+            o7.metric("Still Need Teacher", len(opt_result.unstaffable_sections))
 
             if opt_result.unstaffable_sections:
                 st.warning(
@@ -4125,6 +4322,7 @@ def main() -> None:
                     "section_moved": "Class Moved",
                     "reassigned_instructor": "Teacher Reassigned",
                     "enrollment_dropped": "Student Removed from Roster",
+                    "irregular_section_switched": "Irregular Student Switched Section",
                 }
                 change_types = sorted(changes_df["change_type"].unique().tolist())
                 sel_types = st.multiselect(
@@ -4178,6 +4376,106 @@ def main() -> None:
                     for item in opt_result.dropped_enrollments
                 ]
                 st.dataframe(pd.DataFrame(dropped_rows), width="stretch", hide_index=True)
+
+            rep_suggestions = getattr(opt_result, "replacement_suggestions", [])
+            if rep_suggestions:
+                st.markdown(
+                    "#### Recommended Replacement Classes (For Students Removed Due to Missing Prerequisites)"
+                )
+                st.caption(
+                    "These students were removed from a class because they had not finished a required prerequisite. "
+                    "Click Enroll Student to place them into an eligible, conflict-free replacement class."
+                )
+                opt_course_by_id = {c.course_id: c for c in schedule.courses}
+                opt_student_by_id = {s.student_id: s for s in schedule.students}
+                opt_section_ids = {s.section_id for s in schedule.sections}
+                enrolled_courses_by_student: dict[str, set[str]] = {}
+                enrolled_sections_by_student: dict[str, set[str]] = {}
+                for sec in schedule.sections:
+                    for sid in sec.student_ids:
+                        enrolled_courses_by_student.setdefault(sid, set()).add(sec.course_id)
+                        enrolled_sections_by_student.setdefault(sid, set()).add(sec.section_id)
+
+                for entry_idx, rep_entry in enumerate(rep_suggestions):
+                    stu_id = rep_entry["student_id"]
+                    dropped_cid = rep_entry["dropped_course_id"]
+                    dropped_cname = (
+                        opt_course_by_id[dropped_cid].name
+                        if dropped_cid in opt_course_by_id
+                        else dropped_cid
+                    )
+                    missing_list = rep_entry.get("missing_prereqs", [])
+                    missing_text = ", ".join(missing_list) if missing_list else "unspecified"
+                    stu_obj = opt_student_by_id.get(stu_id)
+                    stu_label = (
+                        format_student_friendly(stu_obj)
+                        if stu_obj is not None
+                        else f"Student {stu_id}"
+                    )
+                    st.markdown(
+                        f"##### {stu_label} — Removed from {dropped_cid} ({dropped_cname})"
+                    )
+                    st.caption(f"Missing prerequisite(s): {missing_text}")
+
+                    entry_sugs = rep_entry.get("suggestions", [])[:3]
+                    if not entry_sugs:
+                        st.info(
+                            "No open, conflict-free replacement classes with satisfied prerequisites are available right now."
+                        )
+                        continue
+
+                    stu_dropped = stu_obj is None or stu_obj.is_dropped
+                    stu_courses = enrolled_courses_by_student.get(stu_id, set())
+                    stu_sections = enrolled_sections_by_student.get(stu_id, set())
+
+                    for sug_idx, sug in enumerate(entry_sugs):
+                        already_enrolled = (
+                            sug["course_id"] in stu_courses
+                            or sug["section_id"] in stu_sections
+                        )
+                        sec_exists = sug["section_id"] in opt_section_ids
+                        seat_word = "seat" if sug["spare_seats"] == 1 else "seats"
+                        info_c, btn_c = st.columns([3.0, 1.2])
+                        with info_c:
+                            st.markdown(
+                                f"**{sug['course_id']} — {sug['course_name']}** ({sug['units']} units) | "
+                                f"{sug['time_slot']} | Room {sug['room_id']} ({sug['building']}, Floor {sug['floor']}) | "
+                                f"Teacher: {sug['instructor_name']} | {sug['spare_seats']} open {seat_word}"
+                            )
+                            st.caption(sug["reason"])
+                        with btn_c:
+                            btn_key = f"opt_rep_enroll_{entry_idx}_{stu_id}_{sug['section_id']}_{sug_idx}"
+                            if already_enrolled:
+                                st.button(
+                                    "Already enrolled",
+                                    key=btn_key,
+                                    disabled=True,
+                                    width="stretch",
+                                )
+                            else:
+                                if st.button(
+                                    "Enroll Student",
+                                    key=btn_key,
+                                    disabled=(not sec_exists or stu_dropped),
+                                    width="stretch",
+                                ):
+                                    try:
+                                        updated = apply_replacement_course(
+                                            schedule,
+                                            stu_id,
+                                            sug["section_id"],
+                                        )
+                                        note = (
+                                            f"Enrolled student {stu_id} into replacement class "
+                                            f"{sug['course_id']} ({sug['section_id']}) to replace {dropped_cid}."
+                                        )
+                                        _commit_state(
+                                            apply_edit(wb_state, updated, note),
+                                            "success",
+                                            note,
+                                        )
+                                    except ValueError as exc:
+                                        st.error(str(exc))
 
 
 if __name__ == "__main__":

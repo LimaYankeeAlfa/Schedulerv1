@@ -1039,3 +1039,87 @@ def test_dashboard_replacements_split_waitlist_and_exports(saved_bundle) -> None
     assert not any(s.section_id == created_sec.section_id for s in wb.working_schedule.sections)
 
     assert _snapshot_data_json_hashes() == before_hashes
+
+
+def test_dashboard_irregular_helper_and_replacement_suggestions(saved_bundle) -> None:
+    from streamlit.testing.v1 import AppTest
+
+    from src.dashboard import (
+        apply_edit,
+        build_before_after_view,
+        build_live_status_metrics,
+    )
+    from src.irregular_resolver import apply_replacement_course
+
+    before_hashes = _snapshot_data_json_hashes()
+
+    # 1. build_before_after_view emits irregular_section_switched rows when populated.
+    latest_dirty = saved_bundle.dirty_semesters[-1]
+    opt_result = optimize_schedule(latest_dirty, time_limit_seconds=10.0, seed=42)
+    assert len(opt_result.switched_irregular_sections) > 0
+
+    _, changes_df = build_before_after_view(latest_dirty, opt_result)
+    irreg_rows = changes_df[changes_df["change_type"] == "irregular_section_switched"]
+    assert len(irreg_rows) == len(opt_result.switched_irregular_sections)
+
+    first_sw = opt_result.switched_irregular_sections[0]
+    first_row = irreg_rows.iloc[0]
+    assert first_row["section_id"] == first_sw["to_section_id"]
+    assert first_row["course_id"] == first_sw["course_id"]
+    expected_prefix = (
+        f"Student {first_sw['student_id']}: "
+        f"{first_sw['from_section_id']} -> {first_sw['to_section_id']}"
+    )
+    assert expected_prefix in first_row["details"]
+
+    # 2. AppTest: smart-switch button + Fix All Problems Automatically + replacement enrollment.
+    at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=45)
+    at.run()
+    assert len(at.exception) == 0
+
+    at.button(key="mb_smart_switch_irregular_btn").click().run()
+    assert len(at.exception) == 0
+    wb_after_switch = at.session_state["workbench_state"]
+    assert len(wb_after_switch.history) == 1
+    assert _snapshot_data_json_hashes() == before_hashes
+
+    at.button(key="top_auto_clean_btn").click().run()
+    assert len(at.exception) == 0
+    wb_after_clean = at.session_state["workbench_state"]
+    assert wb_after_clean.last_opt_result is not None
+    assert wb_after_clean.last_opt_result.after_metrics["hard_error_count"] == 0
+    assert build_live_status_metrics(wb_after_clean.working_schedule)["hard_error_count"] == 0
+
+    rep_entries = wb_after_clean.last_opt_result.replacement_suggestions
+    assert len(rep_entries) > 0
+    chosen_entry = next(entry for entry in rep_entries if entry.get("suggestions"))
+    chosen_sug = chosen_entry["suggestions"][0]
+    target_student_id = chosen_entry["student_id"]
+    target_section_id = chosen_sug["section_id"]
+
+    # Enrolling a recommended replacement keeps hard_error_count == 0 and updates UI cleanly.
+    updated_sched = apply_replacement_course(
+        wb_after_clean.working_schedule,
+        target_student_id,
+        target_section_id,
+    )
+    wb_enrolled = apply_edit(
+        wb_after_clean,
+        updated_sched,
+        f"Enrolled {target_student_id} into replacement {target_section_id}",
+    )
+    assert build_live_status_metrics(wb_enrolled.working_schedule)["hard_error_count"] == 0
+    enrolled_sec = next(
+        s for s in wb_enrolled.working_schedule.sections if s.section_id == target_section_id
+    )
+    assert target_student_id in enrolled_sec.student_ids
+
+    at.session_state["workbench_state"] = wb_enrolled
+    at.run()
+    assert len(at.exception) == 0
+    entry_idx = rep_entries.index(chosen_entry)
+    rep_btn = at.button(key=f"opt_rep_enroll_{entry_idx}_{target_student_id}_{target_section_id}_0")
+    assert rep_btn.label == "Already enrolled"
+    assert rep_btn.disabled is True
+
+    assert _snapshot_data_json_hashes() == before_hashes
