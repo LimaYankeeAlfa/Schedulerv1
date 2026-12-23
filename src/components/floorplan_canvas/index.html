@@ -5,33 +5,43 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Floor Plan Editor Canvas</title>
   <style>
-    :root { --bg: #f8fafc; --surface: #ffffff; --border: #cbd5e1; --text: #0f172a; --accent: #1d4ed8; }
+    :root { --bg: #f8fafc; --navy: #1b365d; --navy-dark: #0f2544; --navy-light: #3b679e; --surface: #ffffff; --border: #cbd5e1; --text: #0f2544; }
     * { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0; background: transparent; color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       user-select: none; -webkit-user-select: none;
     }
-    .wrapper { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
-    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--border); font-size: 13.5px; }
+    .wrapper { background: var(--surface); border: 1.5px solid var(--navy); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(15, 37, 68, 0.12); }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--navy); border-bottom: 2px solid var(--navy-dark); font-size: 13.5px; color: #ffffff; }
     .toolbar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .toolbar-title { font-weight: 600; color: var(--text); }
-    .snap-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: #ffffff; color: var(--text); font-size: 13.5px; cursor: pointer; }
-    .snap-toggle input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
-    .readout { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: #1e293b; background: #ffffff; border: 1px solid var(--border); padding: 4px 12px; border-radius: 999px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
-    .readout.active { background: #eff6ff; border-color: #93c5fd; color: var(--accent); font-weight: 600; }
+    .toolbar-title { font-weight: 700; color: #ffffff; letter-spacing: 0.01em; }
+    .snap-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px; border: 1px solid #cbd5e1; background: #ffffff; color: var(--navy-dark); font-size: 13.5px; font-weight: 500; cursor: pointer; }
+    .snap-toggle input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--navy); }
+    .readout { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--navy-dark); background: #e8eef6; border: 1px solid #93a8c7; padding: 4px 12px; border-radius: 999px; box-shadow: 0 1px 2px rgba(15, 37, 68, 0.18); }
+    .readout.active { background: #d6e4f2; border-color: var(--navy-light); color: var(--navy); font-weight: 700; }
     .canvas-shell { position: relative; width: 100%; background: #ffffff; padding: 10px; }
-    svg#floorplan-svg { display: block; width: 100%; height: auto; max-height: 560px; border: 1px solid #94a3b8; border-radius: 6px; background: #ffffff; touch-action: none; }
+    svg#floorplan-svg { display: block; width: 100%; height: auto; max-height: 560px; border: 1.5px solid var(--navy); border-radius: 6px; background: #ffffff; touch-action: none; }
     .draggable { cursor: grab; }
     .draggable.dragging { cursor: grabbing; opacity: 0.94; filter: url(#drag-shadow); }
     .resize-handle { cursor: nwse-resize; }
     .item-label, .item-sublabel { pointer-events: none; text-anchor: middle; dominant-baseline: central; }
-    .item-label { font-weight: 600; fill: #0f172a; }
+    .item-label { font-weight: 600; fill: #0f2544; }
     .item-sublabel { fill: #334155; }
-    .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px; background: var(--bg); border-top: 1px solid var(--border); font-size: 12.5px; color: #1e293b; }
+    .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px; background: var(--bg); border-top: 1px solid var(--border); font-size: 12.5px; color: var(--navy-dark); }
     .legend-item { display: inline-flex; align-items: center; gap: 6px; }
     .swatch { width: 14px; height: 14px; border-radius: 3px; border: 2px solid currentColor; display: inline-block; }
     .swatch.dashed { border-style: dashed; }
+    body.dark .wrapper { background: #13233d; border-color: #334e73; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); }
+    body.dark .toolbar { background: #0f2544; border-bottom-color: #334e73; }
+    body.dark .snap-toggle { background: #13233d; border-color: #334e73; color: #f8fafc; }
+    body.dark .snap-toggle input { accent-color: #60a5fa; }
+    body.dark .readout { background: #13233d; border-color: #334e73; color: #cbd5e1; }
+    body.dark .readout.active { background: #1d3557; border-color: #60a5fa; color: #93c5fd; }
+    body.dark .canvas-shell, body.dark svg#floorplan-svg { background: #0b1526; border-color: #334e73; }
+    body.dark .item-label { fill: #f8fafc; }
+    body.dark .item-sublabel { fill: #cbd5e1; }
+    body.dark .legend { background: #13233d; border-top-color: #334e73; color: #cbd5e1; }
   </style>
 </head>
 <body>
@@ -57,36 +67,41 @@
       "use strict";
 
       const SVG_NS = "http://www.w3.org/2000/svg";
-      const STATUS_STYLES = {
-        available: { fill: "#E8F5E9", stroke: "#2E7D32" }, occupied: { fill: "#E3F2FD", stroke: "#1565C0" },
-        unstaffed: { fill: "#FFF3E0", stroke: "#EF6C00" }, conflict: { fill: "#FFEBEE", stroke: "#C62828" }
+      const PALETTES = {
+        light: {
+          status: { available: { fill: "#DCFCE7", stroke: "#15803D" }, occupied: { fill: "#DBEAFE", stroke: "#1B365D" }, unstaffed: { fill: "#FEF3C7", stroke: "#B45309" }, conflict: { fill: "#FEE2E2", stroke: "#B91C1C" } },
+          room: { lecture: { fill: "#DBEAFE", stroke: "#1B365D" }, lab: { fill: "#DCFCE7", stroke: "#15803D" }, seminar: { fill: "#FEF3C7", stroke: "#B45309" }, office: { fill: "#F5F3FF", stroke: "#7C3AED" } },
+          visual: { fill: "#F1F5F9", stroke: "#475569" },
+          fixture: { corridor: { fill: "#E2E8F0", stroke: "#64748B", glyph: "=" }, entrance: { fill: "#FEF3C7", stroke: "#B45309", glyph: "IN" }, stairs: { fill: "#EDE9FE", stroke: "#7C3AED", glyph: "ST" }, elevator: { fill: "#E0F2FE", stroke: "#0284C7", glyph: "EL" } },
+          bg: "#FFFFFF", grid: "#E2E8F0", selStroke: "#1B365D", selHalo: "#FFFFFF", handleFill: "#3B679E", handleStroke: "#FFFFFF",
+          guideStroke: "#1B365D", ghostFill: "rgba(27, 54, 93, 0.12)", badgeFill: "#1B365D", badgeStroke: "#FFFFFF", badgeText: "#FFFFFF"
+        },
+        dark: {
+          status: { available: { fill: "#12352A", stroke: "#34D399" }, occupied: { fill: "#172E52", stroke: "#60A5FA" }, unstaffed: { fill: "#3B2A14", stroke: "#FBBF24" }, conflict: { fill: "#451A1A", stroke: "#EF4444" } },
+          room: { lecture: { fill: "#172E52", stroke: "#60A5FA" }, lab: { fill: "#12352A", stroke: "#34D399" }, seminar: { fill: "#3B2A14", stroke: "#FBBF24" }, office: { fill: "#271F4A", stroke: "#A78BFA" } },
+          visual: { fill: "#182942", stroke: "#94A3B8" },
+          fixture: { corridor: { fill: "#182942", stroke: "#94A3B8", glyph: "=" }, entrance: { fill: "#3B2A14", stroke: "#FBBF24", glyph: "IN" }, stairs: { fill: "#271F4A", stroke: "#A78BFA", glyph: "ST" }, elevator: { fill: "#13324D", stroke: "#38BDF8", glyph: "EL" } },
+          bg: "#0B1526", grid: "#1E3454", selStroke: "#93C5FD", selHalo: "#0B1526", handleFill: "#60A5FA", handleStroke: "#0B1526",
+          guideStroke: "#93C5FD", ghostFill: "rgba(96, 165, 250, 0.18)", badgeFill: "#1D3557", badgeStroke: "#93C5FD", badgeText: "#F8FAFC"
+        }
       };
-      const ROOM_TYPES = {
-        lecture: { fill: "#EFF6FF", stroke: "#2563EB" }, lab: { fill: "#ECFDF5", stroke: "#059669" },
-        seminar: { fill: "#FEFCE8", stroke: "#CA8A04" }, office: { fill: "#F5F3FF", stroke: "#7C3AED" }
-      };
-      const FIXTURES = {
-        corridor: { fill: "#E2E8F0", stroke: "#64748B", glyph: "=" }, entrance: { fill: "#FEF3C7", stroke: "#D97706", glyph: "IN" },
-        stairs: { fill: "#EDE9FE", stroke: "#7C3AED", glyph: "ST" }, elevator: { fill: "#E0F2FE", stroke: "#0284C7", glyph: "EL" }
-      };
-      const LEGEND = [
-        ["Available", "#e8f5e9", "#2e7d32"], ["Occupied", "#e3f2fd", "#1565c0"], ["Unstaffed", "#fff3e0", "#ef6c00"],
-        ["Conflict", "#ffebee", "#c62828"], ["Visual Only", "#f1f5f9", "#475569", 1], ["Corridor", "#e2e8f0", "#64748b"],
-        ["Entrance", "#fef3c7", "#d97706"], ["Stairs", "#ede9fe", "#7c3aed"], ["Elevator", "#e0f2fe", "#0284c7"]
-      ];
 
       const $ = (id) => document.getElementById(id);
       const [wrapperEl, svgEl, titleEl, readoutEl, snapCheckbox, snapLabel, legendEl] =
         ["canvas-wrapper", "floorplan-svg", "toolbar-title", "coord-readout", "snap-checkbox", "snap-label", "legend-bar"].map($);
-      legendEl.innerHTML = LEGEND.map(([label, bg, fg, dashed]) =>
-        '<span class="legend-item"><span class="swatch' + (dashed ? " dashed" : "") +
-        '" style="background:' + bg + ";color:" + fg + ';"></span>' + label + "</span>"
-      ).join("");
 
       const state = {
         floorLayout: { floor_number: 1, width: 120, height: 80, grid_size: 5, rooms: [], fixtures: [] },
-        selectedId: null, previewStatuses: {}, snapEnabled: true
+        selectedId: null, previewStatuses: {}, snapEnabled: true, darkMode: false
       };
+      const pal = () => (state.darkMode ? PALETTES.dark : PALETTES.light);
+      function renderLegend() {
+        const p = pal(), s = p.status, f = p.fixture;
+        legendEl.innerHTML = [
+          ["Available", s.available], ["Occupied", s.occupied], ["Unstaffed", s.unstaffed], ["Conflict", s.conflict],
+          ["Visual Only", p.visual, 1], ["Corridor", f.corridor], ["Entrance", f.entrance], ["Stairs", f.stairs], ["Elevator", f.elevator]
+        ].map(([l, st, d]) => '<span class="legend-item"><span class="swatch' + (d ? " dashed" : "") + '" style="background:' + st.fill + ";color:" + st.stroke + ';"></span>' + l + "</span>").join("");
+      }
       let eventCounter = 0, dragSession = null, pendingRenderArgs = null, optimisticCommit = null, lastSentHeight = 0;
 
       // Streamlit Component v1 protocol + geometry helpers
@@ -152,20 +167,22 @@
 
       // Styling, decorations, ghost guides, and SVG rendering
       function resolveRoomStyle(room) {
-        const statuses = state.previewStatuses || {};
+        const p = pal(), statuses = state.previewStatuses || {};
         const ov = statuses[room.item_id] || (room.linked_room_id ? statuses[room.linked_room_id] : null);
         if (ov) {
-          const st = STATUS_STYLES[ov.status] || {};
+          const st = p.status[ov.status] || {};
           return {
-            fill: ov.fill || st.fill || "#E3F2FD", stroke: ov.color || st.stroke || "#1565C0", dashed: false,
+            fill: state.darkMode ? (st.fill || p.status.occupied.fill) : (ov.fill || st.fill || p.status.occupied.fill),
+            stroke: state.darkMode ? (st.stroke || p.status.occupied.stroke) : (ov.color || st.stroke || p.status.occupied.stroke),
+            dashed: false,
             sublabel: ov.course_ids && ov.course_ids.length
               ? ov.course_ids.join("/") + " (" + ov.enrolled_count + "/" + ov.capacity + ")"
               : "Cap " + room.capacity + " (" + (ov.label || ov.status || "Linked") + ")"
           };
         }
         const sub = (room.room_type || "room") + " | " + room.capacity;
-        if (!room.linked_room_id) return { fill: "#F1F5F9", stroke: "#475569", dashed: true, sublabel: sub };
-        const ts = ROOM_TYPES[room.room_type] || ROOM_TYPES.lecture;
+        if (!room.linked_room_id) return { fill: p.visual.fill, stroke: p.visual.stroke, dashed: true, sublabel: sub };
+        const ts = p.room[room.room_type] || p.room.lecture;
         return { fill: ts.fill, stroke: ts.stroke, dashed: false, sublabel: sub };
       }
       function drawFixtureDecoration(group, fx, style, x, y, w, h) {
@@ -182,15 +199,16 @@
         } else if (fx.kind === "elevator") {
           group.appendChild(svgElCreate("rect", { x: x + 0.8, y: y + 0.8, width: Math.max(0.5, w - 1.6), height: Math.max(0.5, h - 1.6), fill: "none", stroke: style.stroke, "stroke-width": 0.3, "stroke-dasharray": "1 0.8", opacity: 0.75 }));
         } else if (fx.kind === "entrance") {
-          group.appendChild(svgElCreate("line", { x1: x + w * 0.25, y1: y + h, x2: x + w * 0.75, y2: y + h, stroke: "#B45309", "stroke-width": 0.9 }));
+          group.appendChild(svgElCreate("line", { x1: x + w * 0.25, y1: y + h, x2: x + w * 0.75, y2: y + h, stroke: style.stroke, "stroke-width": 0.9 }));
         }
       }
       function renderGhostAndGuides(x, y, w, h, rot, cw, ch, badgeText) {
         const layer = svgEl.querySelector("#drag-guides");
         if (!layer) return;
         layer.replaceChildren();
-        const line = { stroke: "#2563EB", "stroke-width": 0.28, "stroke-dasharray": "1.2 1.2", opacity: 0.65 };
-        const ghost = { x, y, width: w, height: h, rx: 0.8, fill: "rgba(37, 99, 235, 0.12)", stroke: "#2563EB", "stroke-width": 0.65, "stroke-dasharray": "1.6 1.0" };
+        const p = pal();
+        const line = { stroke: p.guideStroke, "stroke-width": 0.28, "stroke-dasharray": "1.2 1.2", opacity: 0.7 };
+        const ghost = { x, y, width: w, height: h, rx: 0.8, fill: p.ghostFill, stroke: p.guideStroke, "stroke-width": 0.65, "stroke-dasharray": "1.6 1.0" };
         if (rot) ghost.transform = "rotate(" + rot + " " + (x + w / 2) + " " + (y + h / 2) + ")";
         layer.append(
           svgElCreate("line", Object.assign({ x1: x, y1: 0, x2: x, y2: ch }, line)),
@@ -203,20 +221,20 @@
           const px = clamp(x, 0.6, Math.max(0.6, cw - pillW - 0.6));
           const py = y >= pillH + 1.2 ? y - pillH - 0.8 : Math.min(ch - pillH - 0.6, y + h + 0.8);
           layer.append(
-            svgElCreate("rect", { x: px, y: py, width: pillW, height: pillH, rx: pillH / 2, fill: "#1D4ED8", stroke: "#FFFFFF", "stroke-width": 0.45 * u }),
-            svgElCreate("text", { x: px + pillW / 2, y: py + pillH / 2, "font-size": 1.9 * u, "font-weight": 700, fill: "#FFFFFF", "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none" }, badgeText)
+            svgElCreate("rect", { x: px, y: py, width: pillW, height: pillH, rx: pillH / 2, fill: p.badgeFill, stroke: p.badgeStroke, "stroke-width": 0.45 * u }),
+            svgElCreate("text", { x: px + pillW / 2, y: py + pillH / 2, "font-size": 1.9 * u, "font-weight": 700, fill: p.badgeText, "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none" }, badgeText)
           );
         }
       }
       function buildItemGroup(kind, item, defW, defH, rx, baseStroke, style, decorate) {
-        const id = kind === "room" ? item.item_id : item.fixture_id;
+        const p = pal(), id = kind === "room" ? item.item_id : item.fixture_id;
         const x = Number(item.x) || 0, y = Number(item.y) || 0;
         const w = Math.max(1, Number(item.width) || defW), h = Math.max(1, Number(item.height) || defH);
         const rot = Number(item.rotation) || 0, cx = x + w / 2, cy = y + h / 2, isSel = state.selectedId === id;
         const g = svgElCreate("g", { class: "draggable", "data-kind": kind, "data-id": id });
         const sg = svgElCreate("g", rot ? { transform: "rotate(" + rot + " " + cx + " " + cy + ")" } : null);
-        if (isSel) sg.appendChild(svgElCreate("rect", { x, y, width: w, height: h, rx, fill: "none", stroke: "#FFFFFF", "stroke-width": 2.3 }));
-        const rectAttrs = { x, y, width: w, height: h, rx, fill: style.fill, stroke: isSel ? "#1D4ED8" : style.stroke, "stroke-width": isSel ? 1.15 : baseStroke };
+        if (isSel) sg.appendChild(svgElCreate("rect", { x, y, width: w, height: h, rx, fill: "none", stroke: p.selHalo, "stroke-width": 2.3 }));
+        const rectAttrs = { x, y, width: w, height: h, rx, fill: style.fill, stroke: isSel ? p.selStroke : style.stroke, "stroke-width": isSel ? 1.15 : baseStroke };
         if (style.dashed && !isSel) rectAttrs["stroke-dasharray"] = "1.4 0.9";
         sg.appendChild(svgElCreate("rect", rectAttrs));
         decorate(g, sg, x, y, w, h, cx, cy);
@@ -224,7 +242,7 @@
           const handleSize = Math.max(2.6, Math.min(4.0, Math.min(w, h) * 0.36));
           const handle = svgElCreate("rect", {
             x: x + w - handleSize * 0.7, y: y + h - handleSize * 0.7, width: handleSize, height: handleSize,
-            rx: 0.45, fill: "#1D4ED8", stroke: "#FFFFFF", "stroke-width": 0.45, class: "resize-handle"
+            rx: 0.45, fill: p.handleFill, stroke: p.handleStroke, "stroke-width": 0.45, class: "resize-handle"
           });
           bindLeftPointerDown(handle, (ev) => startInteraction(ev, g, kind, item, "resize"));
           g.appendChild(handle);
@@ -233,10 +251,11 @@
         return g;
       }
       function renderCanvas() {
-        const floor = state.floorLayout || {}, [cw, ch] = canvasDims();
+        const p = pal(), floor = state.floorLayout || {}, [cw, ch] = canvasDims();
         const rawGrid = Math.max(0, Number(floor.grid_size) || 0);
         const rooms = Array.isArray(floor.rooms) ? floor.rooms : [];
         const fixtures = Array.isArray(floor.fixtures) ? floor.fixtures : [];
+        renderLegend();
         titleEl.textContent = "Floor " + (floor.floor_number !== undefined ? floor.floor_number : 1) +
           " | " + cw + " x " + ch + (rawGrid > 0 ? " | Grid " + rawGrid : " | Freeform");
         snapCheckbox.disabled = rawGrid <= 0;
@@ -251,7 +270,7 @@
         defs.appendChild(shadow);
         if (rawGrid > 0) {
           const pat = svgElCreate("pattern", { id: "grid-pattern", width: rawGrid, height: rawGrid, patternUnits: "userSpaceOnUse" });
-          pat.appendChild(svgElCreate("path", { d: "M " + rawGrid + " 0 L 0 0 0 " + rawGrid, fill: "none", stroke: "#E2E8F0", "stroke-width": 0.28 }));
+          pat.appendChild(svgElCreate("path", { d: "M " + rawGrid + " 0 L 0 0 0 " + rawGrid, fill: "none", stroke: p.grid, "stroke-width": 0.28 }));
           defs.appendChild(pat);
         }
         const guideLayer = svgElCreate("g", { id: "drag-guides" });
@@ -259,7 +278,7 @@
         const roomLayer = svgElCreate("g", { id: "room-layer" });
 
         fixtures.forEach((fx) => {
-          const style = FIXTURES[fx.kind] || FIXTURES.corridor;
+          const style = p.fixture[fx.kind] || p.fixture.corridor;
           fixtureLayer.appendChild(buildItemGroup("fixture", fx, 10, 4, 0.7, 0.45, style, (g, sg, x, y, w, h, cx, cy) => {
             drawFixtureDecoration(sg, fx, style, x, y, w, h);
             g.append(sg, svgElCreate("text", { x: cx, y: cy, class: "item-label", "font-size": clamp(Math.min(w, h) * 0.42, 1.7, 2.8) }, "[" + style.glyph + "] " + (fx.label || fx.kind)));
@@ -279,7 +298,7 @@
         });
         svgEl.append(
           defs,
-          svgElCreate("rect", { x: 0, y: 0, width: cw, height: ch, fill: rawGrid > 0 ? "url(#grid-pattern)" : "#FFFFFF" }),
+          svgElCreate("rect", { x: 0, y: 0, width: cw, height: ch, fill: rawGrid > 0 ? "url(#grid-pattern)" : p.bg }),
           fixtureLayer, roomLayer, guideLayer
         );
         sendFrameHeight();
@@ -409,6 +428,8 @@
         state.floorLayout = layout;
         state.selectedId = optimisticCommit ? optimisticCommit.id : (args.selected_id !== undefined ? args.selected_id : null);
         state.previewStatuses = args.preview_statuses || {};
+        state.darkMode = Boolean(args.dark_mode);
+        document.body.classList.toggle("dark", state.darkMode);
         renderCanvas();
       }
       function flushPendingRender() {

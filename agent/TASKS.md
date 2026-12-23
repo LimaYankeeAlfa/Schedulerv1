@@ -78,6 +78,16 @@
   - *Deliverables:* Behavior-preserving refactoring cutting `src/` from `16,742` measured lines to `<= 8,371` lines (`>= 50%` reduction) by removing redundant boilerplate, consolidating shared helpers, and refactoring the monolithic `src/dashboard.py` (`4,482` -> `<= 1,600` lines), while improving UI/UX polish (crisp visual hierarchy, progressive-disclosure forms, unified dark/light-safe `theme=None` Plotly charts, and polished SVG canvas drag feedback) with zero lost functionality and zero new dependencies.
   - *Done when:* Exact non-cache `src/` line count is `<= 8,371`, all 136+ tests pass via `scripts\verify.bat` with exit code 0, `data/*.json` files remain untouched, and headless Streamlit returns HTTP 200.
 
+- [x] **T-020:** 4-Section Navy / White / Red UI & UX Redesign (`.streamlit/config.toml`, `src/admin_ux.py`, `src/components/floorplan_canvas/index.html`, `src/dashboard.py`)
+  - *Deliverables:* Consolidate the 8 horizontal tabs into 4 task-focused sections (`Home & Fix`, `Schedules`, `Campus Map`, `Reports & Export`) backed by a session-state navigation bar; move full Health Banner, 3-Step Quick Guide, Before/After summary, and Replacement Suggestions into `Home & Fix` with 1-click Guided Action jump buttons, keeping only a slim 1-line global status + Fix/Undo/Save bar above the other sections; unify `Schedules` (`Calendar View | Manage Classes | Manage Students | Manage Teachers`) with 1-click **Locate on Campus Map** jump; unify `Campus Map` with one shared Building/Floor/Day/Time header and `View Live Schedule | Edit Floor Layout` toggle; apply cohesive Navy (`#1B365D`), Crisp White (`#FFFFFF`), and Crimson Red (`#B91C1C`) institutional theming across `.streamlit/config.toml`, `src/admin_ux.py`, Plotly charts, and the SVG canvas; update `tests/test_dashboard.py` to match the 4-section layout.
+  - *Done when:* `scripts\verify.bat` exits with code 0, `AppTest` verifies all 4 sections and 1-click navigation jumps with 0 exceptions, `data/*.json` stays untouched, `src/` stays `<= 8,371` lines, and headless Streamlit returns HTTP 200.
+
+- [x] **T-021:** Navy-Primary Palette, Light-Navy Highlights & Dual Midnight Navy Dark Mode (`.streamlit/config.toml`, `src/admin_ux.py`, `src/floorplan_editor.py`, `src/components/floorplan_canvas/index.html`, `src/dashboard.py`)
+  - *Deliverables:* Replace Red with Navy (`#1B365D` / `#2B5082`) for primary buttons and controls while reserving Red (`#B91C1C` / `#EF4444`) strictly for urgent conflicts and errors; use lighter Navy shades (`#EBF1F8`, `#D6E4F2`, `#3B679E`) for highlights, hover states, and guide cards; add a 1-click **Dark Mode (Midnight Navy)** toggle at the top of the left sidebar (`#0B1526` canvas, `#13233D` cards, `#1D3557` elevated surfaces, `#60A5FA`/`#93C5FD` light-navy highlights, `#F8FAFC` text) that dynamically themes all Streamlit surfaces, all Plotly charts (`plotly_theme_layout`), and the SVG drag-and-drop floor plan canvas (`dark_mode` arg).
+  - *Done when:* `scripts\verify.bat` exits with code 0, `AppTest` verifies toggling `ui_dark_mode` on and off with 0 exceptions, `src/` stays `<= 8,371` lines, and headless Streamlit returns HTTP 200.
+
+
+
 
 
 

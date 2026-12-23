@@ -395,33 +395,58 @@ def _snapshot_data_json_hashes() -> dict[str, str]:
     }
 
 
-def test_dashboard_apptest_renders_all_eight_tabs_without_errors() -> None:
+def test_dashboard_apptest_renders_all_four_sections_and_guided_jumps() -> None:
     from streamlit.testing.v1 import AppTest
+
+    from src.admin_ux import NAV_SECTIONS, build_schedule_health_banner
 
     before_hashes = _snapshot_data_json_hashes()
 
-    at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=30)
+    at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=45)
     at.run()
 
     assert len(at.exception) == 0
-    tab_labels = [tab.label for tab in at.tabs]
-    expected_top_tabs = [
-        "Manual Builder",
-        "Calendar",
-        "2D Floor Plan",
-        "Floor Plan Editor",
-        "Errors Table",
-        "Utilization & Peak Hours",
-        "Demand & Risk Scores",
-        "Before / After Optimizer",
-    ]
-    positions = [tab_labels.index(label) for label in expected_top_tabs]
-    assert positions == sorted(positions)
-
+    assert list(at.radio(key="active_section").options) == list(NAV_SECTIONS)
+    assert at.session_state["active_section"] == "Home & Fix"
     assert "workbench_state" in at.session_state
+
+    # Clicking a Guided Action jump button in Home & Fix switches section and submode cleanly.
+    health = build_schedule_health_banner(at.session_state["workbench_state"].working_schedule)
+    assert health["guided_actions"]
+    first_act = health["guided_actions"][0]
+    at.button(key=f"guided_jump_{first_act['category']}").click().run()
+    assert len(at.exception) == 0
+    assert at.session_state["active_section"] == first_act["section"]
+    submode_keys = {
+        "Schedules": "schedules_mode",
+        "Campus Map": "campus_map_mode",
+        "Reports & Export": "reports_mode",
+    }
+    expected_sub_key = submode_keys.get(first_act["section"])
+    if expected_sub_key:
+        assert at.session_state[expected_sub_key] == first_act["submode"]
+
+    # Visit all 4 top sections and their key submodes with 0 exceptions.
+    at.radio(key="active_section").set_value("Schedules").run()
+    assert len(at.exception) == 0
+    for smode in ("Calendar View", "Manage Classes", "Manage Students", "Manage Teachers"):
+        at.radio(key="schedules_mode").set_value(smode).run()
+        assert len(at.exception) == 0
     assert "calendar_filter_state" in at.session_state
     assert "calendar_special_events" in at.session_state
+
+    at.radio(key="active_section").set_value("Campus Map").run()
+    assert len(at.exception) == 0
+    for mmode in ("View Live Schedule", "Edit Floor Layout"):
+        at.radio(key="campus_map_mode").set_value(mmode).run()
+        assert len(at.exception) == 0
     assert "floorplan_editor_state" in at.session_state
+
+    at.radio(key="active_section").set_value("Reports & Export").run()
+    assert len(at.exception) == 0
+    for rmode in ("Problems & Fixes", "Room Use & Busy Hours", "Demand & Advising", "Import, Print & Export"):
+        at.radio(key="reports_mode").set_value(rmode).run()
+        assert len(at.exception) == 0
 
     assert _snapshot_data_json_hashes() == before_hashes
 
@@ -438,6 +463,9 @@ def test_dashboard_calendar_navigation_view_switch_filters_and_live_edits() -> N
 
     at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=30)
     at.run()
+    assert len(at.exception) == 0
+    at.radio(key="active_section").set_value("Schedules").run()
+    at.radio(key="schedules_mode").set_value("Calendar View").run()
     assert len(at.exception) == 0
 
     wb_state = at.session_state["workbench_state"]
@@ -484,9 +512,11 @@ def test_dashboard_calendar_navigation_view_switch_filters_and_live_edits() -> N
     assert at.session_state["calendar_filter_state"].selected_date == initial_date
     _assert_all_six_filters_preserved()
 
-    # Locate on 2D Floor Plan syncs focus target into 2D Floor Plan tab.
+    # Locate on Campus Map sets focus target AND jumps straight to Campus Map -> View Live Schedule.
     at.button(key="cal_locate_floorplan_btn").click().run()
     assert len(at.exception) == 0
+    assert at.session_state["active_section"] == "Campus Map"
+    assert at.session_state["campus_map_mode"] == "View Live Schedule"
     focus = at.session_state["floorplan_focus_target"]
     assert focus["room_id"] == target_sec.room_id
     assert focus["building"] == target_room.building
@@ -502,6 +532,11 @@ def test_dashboard_calendar_navigation_view_switch_filters_and_live_edits() -> N
     at.button(key="fp_clear_calendar_focus").click().run()
     assert len(at.exception) == 0
     assert "floorplan_focus_target" not in at.session_state
+
+    # Return to Schedules -> Calendar View for Daily/Monthly view switching tests.
+    at.radio(key="active_section").set_value("Schedules").run()
+    at.radio(key="schedules_mode").set_value("Calendar View").run()
+    assert len(at.exception) == 0
 
     # View switching: Daily -> Next (+1d) -> Monthly -> Next (+1m) -> Today.
     at.radio(key="cal_view_mode").set_value("Daily").run()
@@ -801,7 +836,12 @@ def test_dashboard_floorplan_editor_state_canvas_events_and_promotion(saved_bund
     at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=30)
     at.run()
     assert len(at.exception) == 0
+    at.radio(key="active_section").set_value("Campus Map").run()
+    at.radio(key="campus_map_mode").set_value("Edit Floor Layout").run()
+    assert len(at.exception) == 0
     at.checkbox(key="fpe_preview_mode").check().run()
+    assert len(at.exception) == 0
+    at.radio(key="campus_map_mode").set_value("View Live Schedule").run()
     assert len(at.exception) == 0
     at.checkbox(key="fp_use_custom_overlay").check().run()
     assert len(at.exception) == 0
@@ -820,12 +860,14 @@ def test_dashboard_senior_admin_health_banner_auto_fix_and_undo() -> None:
     at.run()
 
     assert len(at.exception) == 0
-    assert any(t.value == "School Schedule Manager" for t in at.title)
 
-    # Health banner starts red on the default Working Draft with urgent problems.
+    # Deep Navy header and red health banner on the default Working Draft with urgent problems.
     initial_md = "\n".join(
         m.value for m in at.markdown if not m.value.lstrip().startswith("<style")
     )
+    assert "app-navy-header" in initial_md
+    assert "School Schedule Manager" in initial_md
+    assert "status-pill" in initial_md
     assert "class='health-card-red'" in initial_md
     assert "Action Needed:" in initial_md
 
@@ -833,9 +875,9 @@ def test_dashboard_senior_admin_health_banner_auto_fix_and_undo() -> None:
     auto_fix_btn = at.button(key="top_auto_clean_btn")
     undo_btn = at.button(key="top_undo_btn")
     save_btn = at.button(key="top_save_btn")
-    assert auto_fix_btn.label == "Fix All Problems Automatically"
+    assert auto_fix_btn.label == "Fix All Problems"
     assert undo_btn.disabled is True
-    assert save_btn.label == "Save My Work"
+    assert save_btn.label == "Save Work"
 
     initial_live = build_live_status_metrics(at.session_state["workbench_state"].working_schedule)
     assert initial_live["hard_error_count"] > 0
@@ -902,29 +944,24 @@ def test_dashboard_replacements_split_waitlist_and_exports(saved_bundle) -> None
 
     before_hashes = _snapshot_data_json_hashes()
 
-    # 1. AppTest verifies all 8 top-level tabs, Import/Print/Export sub-tab, and student_waitlist state.
+    # 1. AppTest verifies 4-section nav, Reports & Export -> Import, Print & Export, and student_waitlist state.
     at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=45)
     at.run()
 
     assert len(at.exception) == 0
-    tab_labels = [tab.label for tab in at.tabs]
-    expected_top_tabs = [
-        "Manual Builder",
-        "Calendar",
-        "2D Floor Plan",
-        "Floor Plan Editor",
-        "Errors Table",
-        "Utilization & Peak Hours",
-        "Demand & Risk Scores",
-        "Before / After Optimizer",
+    assert list(at.radio(key="active_section").options) == [
+        "Home & Fix",
+        "Schedules",
+        "Campus Map",
+        "Reports & Export",
     ]
-    positions = [tab_labels.index(label) for label in expected_top_tabs]
-    assert positions == sorted(positions)
-    assert "Import, Print & Export" in tab_labels
     assert "student_waitlist" in at.session_state
     assert at.session_state["student_waitlist"] == []
 
-    # Switching export scopes in the UI renders cleanly with 0 exceptions.
+    # Switching export scopes in Reports & Export -> Import, Print & Export renders cleanly.
+    at.radio(key="active_section").set_value("Reports & Export").run()
+    at.radio(key="reports_mode").set_value("Import, Print & Export").run()
+    assert len(at.exception) == 0
     for scope_label in ("One Teacher", "One Room", "One Student", "Full Campus"):
         at.radio(key="io_export_scope").set_value(scope_label).run()
         assert len(at.exception) == 0
@@ -1072,17 +1109,22 @@ def test_dashboard_irregular_helper_and_replacement_suggestions(saved_bundle) ->
     )
     assert expected_prefix in first_row["details"]
 
-    # 2. AppTest: smart-switch button + Fix All Problems Automatically + replacement enrollment.
+    # 2. AppTest: smart-switch button + Fix All Problems + replacement enrollment in Home & Fix.
     at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=45)
     at.run()
     assert len(at.exception) == 0
 
+    at.radio(key="active_section").set_value("Schedules").run()
+    at.radio(key="schedules_mode").set_value("Manage Students").run()
+    assert len(at.exception) == 0
     at.button(key="mb_smart_switch_irregular_btn").click().run()
     assert len(at.exception) == 0
     wb_after_switch = at.session_state["workbench_state"]
     assert len(wb_after_switch.history) == 1
     assert _snapshot_data_json_hashes() == before_hashes
 
+    at.radio(key="active_section").set_value("Home & Fix").run()
+    assert len(at.exception) == 0
     at.button(key="top_auto_clean_btn").click().run()
     assert len(at.exception) == 0
     wb_after_clean = at.session_state["workbench_state"]
@@ -1123,3 +1165,30 @@ def test_dashboard_irregular_helper_and_replacement_suggestions(saved_bundle) ->
     assert rep_btn.disabled is True
 
     assert _snapshot_data_json_hashes() == before_hashes
+
+
+def test_dashboard_dark_mode_toggle_and_chart_sync() -> None:
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=45)
+    at.run()
+    assert len(at.exception) == 0
+    assert at.session_state["ui_dark_mode"] is False
+
+    # Enable Midnight Navy Dark Mode and traverse Calendar and Campus Map with 0 exceptions.
+    at.toggle(key="ui_dark_mode").set_value(True).run()
+    assert len(at.exception) == 0
+    assert at.session_state["ui_dark_mode"] is True
+    style_blocks = "\n".join(m.value for m in at.markdown if "<style>" in m.value)
+    assert "#0B1526" in style_blocks
+    assert "#13233D" in style_blocks
+
+    at.radio(key="active_section").set_value("Schedules").run()
+    assert len(at.exception) == 0
+    at.radio(key="active_section").set_value("Campus Map").run()
+    assert len(at.exception) == 0
+
+    # Toggle back to Clean Light Navy/White mode cleanly.
+    at.toggle(key="ui_dark_mode").set_value(False).run()
+    assert len(at.exception) == 0
+    assert at.session_state["ui_dark_mode"] is False

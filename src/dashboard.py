@@ -44,6 +44,10 @@ _CHANGE_LABEL_MAP: dict[str, str] = {
     "section_moved": "Class Moved", "reassigned_instructor": "Teacher Reassigned",
     "enrollment_dropped": "Student Removed from Roster", "irregular_section_switched": "Irregular Student Switched Section",
 }
+_SCHEDULES_MODES: tuple[str, ...] = ("Calendar View", "Manage Classes", "Manage Students", "Manage Teachers")
+_CAMPUS_MAP_MODES: tuple[str, ...] = ("View Live Schedule", "Edit Floor Layout")
+_REPORTS_MODES: tuple[str, ...] = ("Problems & Fixes", "Room Use & Busy Hours", "Demand & Advising", "Import, Print & Export")
+_SUBMODE_KEYS: dict[str, str] = {"Schedules": "schedules_mode", "Campus Map": "campus_map_mode", "Reports & Export": "reports_mode"}
 
 # --- Pure state, data, and figure helpers (exported & unit-tested) ---
 
@@ -308,6 +312,8 @@ def _tab_guide(message: str) -> None:
     st.markdown(f"<div class='tab-guide-box'>{html.escape(message)}</div>", unsafe_allow_html=True)
 
 def _chart(fig: go.Figure, key: str | None = None) -> None:
+    if bool(st.session_state.get("ui_dark_mode", False)):
+        fig.update_layout(**ux.plotly_theme_layout(dark_mode=True))
     st.plotly_chart(fig, width="stretch", theme=None, **({"key": key} if key else {}))
 
 def _metric_row(items: list[tuple[str, Any]]) -> None:
@@ -355,6 +361,25 @@ def _try_fp(
 def _ensure_option(key: str, options: list[Any]) -> None:
     if options and st.session_state.get(key) not in options:
         st.session_state[key] = options[0]
+
+def _request_nav(section: str, submode: str | None = None) -> None:
+    """Queue a section/submode navigation jump to be applied before nav widgets render."""
+    st.session_state["_nav_jump"] = (section, submode)
+
+def _apply_pending_nav() -> None:
+    """Apply any pending navigation jump prior to instantiating st.radio nav widgets."""
+    st.session_state.setdefault("active_section", ux.NAV_SECTIONS[0])
+    st.session_state.setdefault("schedules_mode", _SCHEDULES_MODES[0])
+    st.session_state.setdefault("campus_map_mode", _CAMPUS_MAP_MODES[0])
+    st.session_state.setdefault("reports_mode", _REPORTS_MODES[0])
+    jump = st.session_state.pop("_nav_jump", None)
+    if isinstance(jump, tuple) and len(jump) == 2:
+        section, submode = jump
+        if section in ux.NAV_SECTIONS:
+            st.session_state["active_section"] = section
+            sub_key = _SUBMODE_KEYS.get(section)
+            if sub_key and submode:
+                st.session_state[sub_key] = submode
 
 def _get_student_waitlist() -> list[sops.WaitlistEntry]:
     return st.session_state.setdefault("student_waitlist", [])
@@ -420,7 +445,7 @@ def _render_health_banner(schedule: SemesterSchedule) -> dict[str, Any]:
     if bullets:
         items = "".join(f"<li>{html.escape(b)}</li>" for b in bullets[:5])
         if len(bullets) > 5:
-            items += f"<li>And {len(bullets) - 5} more issue group(s) — see the Errors Table tab for the full list.</li>"
+            items += f"<li>And {len(bullets) - 5} more issue group(s) — see Reports &amp; Export → Problems &amp; Fixes for the full list.</li>"
         b_html = f"<ul style='margin: 8px 0 8px 20px; padding: 0;'>{items}</ul>"
     st.markdown(
         f"<div class='{card_cls}'><div style='font-size: 19px; font-weight: 700; margin-bottom: 4px;'>{html.escape(banner['headline'])}</div>"
@@ -446,7 +471,7 @@ def _run_and_commit_auto_clean(wb_state: WorkbenchState, time_limit: float, seed
     sw_n = len(getattr(opt, "switched_irregular_sections", []))
     extra = [t for cond, t in (
         (sw_n > 0, f"Switched {sw_n} irregular student {'seat' if sw_n == 1 else 'seats'} to better sections"),
-        (bool(getattr(opt, "replacement_suggestions", [])), "replacement class suggestions are ready in the Before / After Optimizer tab"),
+        (bool(getattr(opt, "replacement_suggestions", [])), "replacement class suggestions are ready below in Home & Fix"),
     ) if cond]
     if extra:
         joined = "; ".join(extra)
@@ -805,20 +830,7 @@ def _render_mb_io_subtab(wb_state: WorkbenchState, maps: _ScheduleMaps) -> None:
         _try_wb(wb_state, _imp)
 
 
-def _render_manual_builder_tab(wb_state: WorkbenchState) -> None:
-    schedule = wb_state.working_schedule
-    _tab_guide("Add or change classes, manage regular and irregular students, or update teacher staffing here. Every edit updates the Health Box right away.")
-    st.subheader(f"Edit Classes, Students & Teachers — Semester {schedule.semester_id}")
-    maps = _schedule_maps(schedule)
-    t_sec, t_stu, t_inst, t_io = st.tabs(["Classes & Rooms", "Students (Regular & Irregular)", "Teachers & Staffing", "Import, Print & Export"])
-    with t_sec:
-        _render_mb_classes_subtab(wb_state, maps)
-    with t_stu:
-        _render_mb_students_subtab(wb_state, maps)
-    with t_inst:
-        _render_mb_teachers_subtab(wb_state, maps)
-    with t_io:
-        _render_mb_io_subtab(wb_state, maps)
+def _render_recent_changes_expander(wb_state: WorkbenchState) -> None:
     with st.expander("Recent Changes Made", expanded=False):
         recent = list(reversed(wb_state.change_log[-15:]))
         if not recent:
@@ -964,7 +976,10 @@ def _render_calendar_tab(wb_state: WorkbenchState) -> None:
                 ic3.success("No urgent conflicts on this class.")
             target = calv.build_floorplan_link_target(sel_occ)
             if target is not None:
-                st.button("Locate on 2D Floor Plan", key="cal_locate_floorplan_btn", type="primary", on_click=_on_locate_floorplan, args=(target,))
+                if st.button("Locate on Campus Map", key="cal_locate_floorplan_btn", type="primary"):
+                    _on_locate_floorplan(target)
+                    _request_nav("Campus Map", "View Live Schedule")
+                    st.rerun()
             sec_obj = maps.sections.get(det["section_id"])
             if sec_obj is not None:
                 with st.expander(f"Quick Edit Class — {sec_obj.course_id} ({sec_obj.section_id})", expanded=False):
@@ -975,7 +990,7 @@ def _render_calendar_tab(wb_state: WorkbenchState) -> None:
     if located is not None:
         st.markdown(f"##### Located Room Preview — Room `{located['room_id']}` ({located['building']}, Floor {located['floor']}, {located['day']} {ux.format_hour_12h(int(located['hour']))})")
         pc1, pc2 = st.columns([5, 1])
-        pc1.caption("Open the **2D Floor Plan** tab to see this room's full daily schedule and find open rooms nearby.")
+        pc1.caption("Open **Campus Map → View Live Schedule** to see this room's full daily schedule and find open rooms nearby.")
         pc2.button("Clear Preview", key="cal_clear_located_preview", on_click=_on_clear_floorplan_focus, width="stretch")
         if located["room_id"] in maps.rooms:
             compact = fp.build_floor_plan_figure(schedule, building=located["building"], floor=int(located["floor"]), day=located["day"], hour=int(located["hour"]), selected_room_id=located["room_id"])
@@ -1034,48 +1049,21 @@ def _render_calendar_tab(wb_state: WorkbenchState) -> None:
                 st.session_state["calendar_special_events"] = calv.default_special_events(date.today())
                 _flash_and_rerun("cal_flash", "info", "Reset holidays and events to school defaults.")
 
-# --- Tab 3: 2D Floor Plan ---
+# --- Section 3: Campus Map (View Live Schedule & Edit Floor Layout) ---
 
-def _render_floor_plan_tab(wb_state: WorkbenchState) -> None:
+def _render_floor_plan_view(
+    wb_state: WorkbenchState, bldg_floors: dict[str, list[int]],
+    sel_bldg: str, sel_floor: int, sel_day: str, sel_hour: int,
+) -> None:
     schedule = wb_state.working_schedule
-    _tab_guide("Pick a building, floor, day, and time to see open rooms, active classes, missing teachers, or conflicts.")
-    st.subheader(f"Campus 2D Floor Plan — Semester {schedule.semester_id}")
-    bldg_floors = fp.list_buildings_and_floors(schedule)
-    if not bldg_floors:
-        st.info("No rooms are configured in this semester.")
-        return
-
     maps = _schedule_maps(schedule)
     buildings = list(bldg_floors)
 
     focus = st.session_state.get("floorplan_focus_target")
     if isinstance(focus, dict):
-        if st.session_state.get("fp_applied_focus_target") != focus:
-            if focus.get("building") in bldg_floors:
-                st.session_state["fp_building"] = focus["building"]
-                tf = int(focus.get("floor", bldg_floors[focus["building"]][0]))
-                if tf in bldg_floors[focus["building"]]:
-                    st.session_state["fp_floor"] = tf
-            if focus.get("day") in DAYS:
-                st.session_state["fp_day"] = focus["day"]
-            if focus.get("hour") is not None and int(focus["hour"]) in HOURS:
-                st.session_state["fp_hour"] = int(focus["hour"])
-            if focus.get("room_id") in maps.rooms:
-                st.session_state["fp_inspected_room"] = focus["room_id"]
-            st.session_state["fp_applied_focus_target"] = copy.deepcopy(focus)
         fm, fb = st.columns([5, 1.5])
         fm.info(f"Showing room from Calendar: Room `{focus.get('room_id')}` ({focus.get('building')}, Floor {focus.get('floor')}) on {focus.get('day')} at {ux.format_hour_12h(int(focus.get('hour', HOURS[0])))}.")
         fb.button("Clear Calendar Focus", key="fp_clear_calendar_focus", on_click=_on_clear_floorplan_focus, width="stretch")
-
-    _ensure_option("fp_building", buildings)
-    _ensure_option("fp_floor", bldg_floors[st.session_state["fp_building"]])
-    c1, c2, c3, c4 = st.columns(4)
-    sel_bldg = c1.selectbox("Building", options=buildings, key="fp_building")
-    floors = bldg_floors[sel_bldg]
-    _ensure_option("fp_floor", floors)
-    sel_floor = int(c2.selectbox("Floor", options=floors, format_func=lambda f: f"Floor {f}", key="fp_floor"))
-    sel_day = c3.selectbox("Day", options=list(DAYS), key="fp_day")
-    sel_hour = int(c4.selectbox("Time", options=list(HOURS), format_func=lambda h: ux.format_time_range_12h(h, h + 1), key="fp_hour"))
 
     snap = fp.get_floor_plan_snapshot(schedule, building=sel_bldg, floor=sel_floor, day=sel_day, hour=sel_hour)
     counts = snap["status"].value_counts().to_dict() if not snap.empty else {}
@@ -1226,15 +1214,15 @@ def _fixture_form_fields(
     return out_kind, out_lbl, out_x, out_y, out_w, out_h, out_rot, out_snap
 
 
-def _render_floorplan_editor_tab(wb_state: WorkbenchState) -> None:
+def _render_floorplan_editor_view(
+    wb_state: WorkbenchState, fp_state: fpe.FloorPlanEditorState,
+    sel_bldg: str | None, sel_floor: int | None, prev_day: str, prev_hour: int,
+) -> None:
     schedule = wb_state.working_schedule
-    fp_state = _ensure_floorplan_editor_state(schedule)
     plan: fpe.CustomFloorPlan = fp_state.plan
     custom_path = _REPO_ROOT / fpe.DEFAULT_CUSTOM_FLOORPLAN_PATH
 
-    _tab_guide("Draw and arrange rooms, hallways, stairs, and doors on your campus map. Editing this drawing never changes class schedules unless you explicitly add a room to the schedule.")
-    st.subheader(f"Floor Plan Drawing Editor — {plan.name}")
-    st.caption("Tip: Click a room box to select it, drag to move it, or drag its blue corner handle to resize it.")
+    st.caption("Tip: Click a room box to select it, drag to move it, or drag its corner handle to resize it. Editing this drawing never changes class schedules unless you explicitly add a room.")
     _flash_banner("fpe_flash")
 
     tb1, tb2, tb3, tb4, tb5, tb6 = st.columns([1.1, 1.0, 1.5, 1.2, 1.4, 1.6])
@@ -1253,26 +1241,10 @@ def _render_floorplan_editor_tab(wb_state: WorkbenchState) -> None:
     preview_mode = tb6.checkbox("Preview Live Schedule", value=False, key="fpe_preview_mode")
 
     bldg_map = {b.building_id: b for b in plan.buildings}
-    bldg_ids = list(bldg_map)
-    sel_bldg: str | None = None
-    sel_floor: int | None = None
     cur_floor: fpe.FloorLayout | None = None
-    prev_day, prev_hour = DAYS[0], HOURS[0]
-
-    if bldg_ids:
-        _ensure_option("fpe_selected_building", bldg_ids)
-        sc1, sc2, sc3, sc4 = st.columns([2, 2, 1.5, 1.5])
-        sel_bldg = sc1.selectbox("Building", options=bldg_ids, format_func=lambda bid: f"{bldg_map[bid].name} ({bid})", key="fpe_selected_building")
-        fl_nums = [int(fl.floor_number) for fl in bldg_map[sel_bldg].floors]
-        if fl_nums:
-            _ensure_option("fpe_selected_floor", fl_nums)
-            sel_floor = int(sc2.selectbox("Floor", options=fl_nums, format_func=lambda f: f"Floor {f}", key="fpe_selected_floor"))
-            cur_floor = next(fl for fl in bldg_map[sel_bldg].floors if int(fl.floor_number) == sel_floor)
-        else:
-            sc2.info("No floors in this building yet.")
-        prev_day = sc3.selectbox("Preview Day", options=list(DAYS), disabled=not preview_mode, key="fpe_preview_day")
-        prev_hour = int(sc4.selectbox("Preview Time", options=list(HOURS), format_func=lambda h: ux.format_time_range_12h(h, h + 1), disabled=not preview_mode, key="fpe_preview_hour"))
-    else:
+    if sel_bldg is not None and sel_bldg in bldg_map and sel_floor is not None:
+        cur_floor = next((fl for fl in bldg_map[sel_bldg].floors if int(fl.floor_number) == sel_floor), None)
+    elif not bldg_map:
         st.info("No buildings exist yet. Use **Building, Floor & Reset Management** below to add one.")
 
     sel_item: tuple[str, str] | None = st.session_state.get("fp_selected_item")
@@ -1284,7 +1256,11 @@ def _render_floorplan_editor_tab(wb_state: WorkbenchState) -> None:
 
         sel_id = sel_item[1] if sel_item else None
         p_stats = build_canvas_preview_statuses(cur_floor, schedule, day=prev_day, hour=prev_hour) if preview_mode else {}
-        evt = fpe.render_floorplan_canvas(floor_layout=cur_floor, selected_id=sel_id, preview_statuses=p_stats, key=f"fpe_canvas_{sel_bldg}_{sel_floor}")
+        evt = fpe.render_floorplan_canvas(
+            floor_layout=cur_floor, selected_id=sel_id, preview_statuses=p_stats,
+            dark_mode=bool(st.session_state.get("ui_dark_mode", False)),
+            key=f"fpe_canvas_{sel_bldg}_{sel_floor}",
+        )
         new_fp, new_last, new_sel, changed = process_floorplan_canvas_event(
             fp_state, evt, st.session_state.get("fp_last_canvas_event_id"),
             building_id=sel_bldg, floor_number=sel_floor, selected_item=sel_item,
@@ -1625,22 +1601,108 @@ def _render_optimizer_tab(wb_state: WorkbenchState, time_limit: float, seed: int
                     note = f"Enrolled student {stu_id} into replacement class {sug['course_id']} ({sug['section_id']}) to replace {d_cid}."
                     _try_wb(wb_state, lambda stu_id=stu_id, sug=sug, note=note: (ir.apply_replacement_course(schedule, stu_id, sug["section_id"]), note))
 
-# --- App entry point ---
+# --- 4-Section Page Renderers & App Entry Point ---
+
+def _render_home_section(wb_state: WorkbenchState, live: dict[str, Any], time_limit: float, seed: int) -> None:
+    health = _render_health_banner(wb_state.working_schedule)
+    guided = health.get("guided_actions", [])
+    if guided:
+        st.markdown("##### Guided 1-Click Fixes")
+        for col, act in zip(st.columns(len(guided)), guided):
+            if col.button(f"{act['label']} ({act['count']})", key=f"guided_jump_{act['category']}", width="stretch"):
+                _request_nav(act["section"], act["submode"])
+                st.rerun()
+
+    _metric_row([
+        ("Urgent Problems", live["hard_error_count"]), ("Minor Warnings", live["soft_error_count"]),
+        ("Active Teachers", f"{live['active_instructors']} of {live['total_instructors']}"), ("Dropped Students", live["dropped_students"]),
+    ])
+    with st.expander("Need Help? 3-Step Quick Guide", expanded=False):
+        st.markdown(
+            "1. **Check the colored Health Box above** to see right away whether any urgent problems need attention.\n"
+            "2. **Click Fix All Problems** in the top bar anytime to resolve room conflicts, replace laid-off teachers, and clean up rosters safely.\n"
+            "3. **Click Undo** if you ever make a mistake — original school files in `data/` are never overwritten."
+        )
+    st.divider()
+    _render_optimizer_tab(wb_state, time_limit, seed)
+
+
+def _render_schedules_section(wb_state: WorkbenchState) -> None:
+    mode = st.radio("Schedules Mode", list(_SCHEDULES_MODES), key="schedules_mode", horizontal=True, label_visibility="collapsed")
+    if mode == "Calendar View":
+        _render_calendar_tab(wb_state)
+        return
+    maps = _schedule_maps(wb_state.working_schedule)
+    {"Manage Classes": _render_mb_classes_subtab, "Manage Students": _render_mb_students_subtab, "Manage Teachers": _render_mb_teachers_subtab}[mode](wb_state, maps)
+    _render_recent_changes_expander(wb_state)
+
+def _render_campus_map_section(wb_state: WorkbenchState) -> None:
+    schedule = wb_state.working_schedule
+    map_mode = st.radio("Campus Map Mode", list(_CAMPUS_MAP_MODES), key="campus_map_mode", horizontal=True, label_visibility="collapsed")
+    bldg_floors = fp.list_buildings_and_floors(schedule)
+    fp_state = _ensure_floorplan_editor_state(schedule) if map_mode == "Edit Floor Layout" else None
+
+    focus = st.session_state.get("floorplan_focus_target")
+    if isinstance(focus, dict) and st.session_state.get("fp_applied_focus_target") != focus:
+        if focus.get("building") in bldg_floors:
+            st.session_state["fp_building"] = focus["building"]
+            tf = int(focus.get("floor", bldg_floors[focus["building"]][0]))
+            if tf in bldg_floors[focus["building"]]:
+                st.session_state["fp_floor"] = tf
+        if focus.get("day") in DAYS:
+            st.session_state["fp_day"] = focus["day"]
+        if focus.get("hour") is not None and int(focus["hour"]) in HOURS:
+            st.session_state["fp_hour"] = int(focus["hour"])
+        if focus.get("room_id") in {r.room_id for r in schedule.rooms}:
+            st.session_state["fp_inspected_room"] = focus["room_id"]
+        st.session_state["fp_applied_focus_target"] = copy.deepcopy(focus)
+
+    is_live = map_mode == "View Live Schedule"
+    if is_live and not bldg_floors:
+        st.info("No rooms are configured in this semester.")
+        return
+    bldg_map = {} if is_live else {b.building_id: b for b in fp_state.plan.buildings}
+    bldg_ids = list(bldg_floors) if is_live else list(bldg_map)
+    sel_bldg: str | None = None
+    sel_floor: int | None = None
+    c1, c2, c3, c4 = st.columns(4)
+    if bldg_ids:
+        _ensure_option("fp_building", bldg_ids)
+        fmt_b = (lambda bid: bid) if is_live else (lambda bid: f"{bldg_map[bid].name} ({bid})")
+        sel_bldg = c1.selectbox("Building", options=bldg_ids, format_func=fmt_b, key="fp_building")
+        fl_nums = bldg_floors[sel_bldg] if is_live else [int(fl.floor_number) for fl in bldg_map[sel_bldg].floors]
+        if fl_nums:
+            _ensure_option("fp_floor", fl_nums)
+            sel_floor = int(c2.selectbox("Floor", options=fl_nums, format_func=lambda f: f"Floor {f}", key="fp_floor"))
+        else:
+            c2.info("No floors yet.")
+    else:
+        c1.info("No buildings yet.")
+    sel_day = c3.selectbox("Day", options=list(DAYS), key="fp_day")
+    sel_hour = int(c4.selectbox("Time", options=list(HOURS), format_func=lambda h: ux.format_time_range_12h(h, h + 1), key="fp_hour"))
+    if is_live and sel_bldg is not None and sel_floor is not None:
+        _render_floor_plan_view(wb_state, bldg_floors, sel_bldg, sel_floor, sel_day, sel_hour)
+    elif fp_state is not None:
+        _render_floorplan_editor_view(wb_state, fp_state, sel_bldg, sel_floor, sel_day, sel_hour)
+
+
+def _render_reports_section(wb_state: WorkbenchState, semesters: list[SemesterSchedule], seed: int) -> None:
+    schedule = wb_state.working_schedule
+    mode = st.radio("Reports Mode", list(_REPORTS_MODES), key="reports_mode", horizontal=True, label_visibility="collapsed")
+    {
+        "Problems & Fixes": lambda: _render_errors_tab(schedule),
+        "Room Use & Busy Hours": lambda: _render_utilization_tab(schedule),
+        "Demand & Advising": lambda: _render_ml_tab(wb_state, semesters, seed),
+        "Import, Print & Export": lambda: _render_mb_io_subtab(wb_state, _schedule_maps(schedule)),
+    }[mode]()
 
 def main() -> None:
     st.set_page_config(page_title="School Schedule Manager", layout="wide")
-    st.markdown(ux.ADMIN_FRIENDLY_CSS, unsafe_allow_html=True)
-
-    st.title("School Schedule Manager")
-    st.caption("View schedules, fix conflicts automatically, edit classes and rooms, and print or save backups safely.")
-    with st.expander("Need Help? 3-Step Quick Guide", expanded=False):
-        st.markdown(
-            "1. **Look at the colored Health Box below** to see right away whether any urgent problems need attention.\n"
-            "2. **Click Fix All Problems Automatically anytime** to resolve room conflicts, replace laid-off teachers, and clean up rosters safely.\n"
-            "3. **Click Undo Last Change** if you ever make a mistake — original school files are never overwritten."
-        )
+    _apply_pending_nav()
 
     with st.sidebar:
+        dark_mode = st.toggle("Dark Mode (Midnight Navy)", value=False, key="ui_dark_mode")
+        st.markdown(ux.get_admin_css(dark_mode), unsafe_allow_html=True)
         st.header("Schedule Controls")
         top_sb = st.container()
         adv_exp = st.expander("Advanced / IT Settings", expanded=False)
@@ -1689,16 +1751,27 @@ def main() -> None:
         rs = reset_workbench(wb_state)
         _commit_wb(rs, "info", f"Reset Semester {rs.working_schedule.semester_id} back to its original schedule.")
 
-    _flash_banner("workbench_flash")
     schedule = wb_state.working_schedule
-    _render_health_banner(schedule)
+    live = build_live_status_metrics(schedule)
 
-    a1, a2, a3, a4 = st.columns(4)
-    auto_clicked = a1.button("Fix All Problems Automatically", key="top_auto_clean_btn", type="primary", width="stretch")
-    undo_clicked = a2.button(f"Undo Last Change ({len(wb_state.history)})", key="top_undo_btn", disabled=not wb_state.history, width="stretch")
-    save_clicked = a3.button("Save My Work", key="top_save_btn", width="stretch")
-    a4.download_button("Download Backup Copy", data=json.dumps(schedule.to_dict(), indent=2) + "\n", file_name=f"semester_{schedule.semester_id}_backup.json", mime="application/json", key="top_download_btn", width="stretch")
+    st.markdown(
+        "<div class='app-navy-header'><div style='font-size:24px;font-weight:800;line-height:1.2;'>School Schedule Manager</div>"
+        "<div style='font-size:14.5px;opacity:0.92;margin-top:2px;'>View schedules, fix conflicts automatically, inspect campus maps, and export reports safely.</div></div>",
+        unsafe_allow_html=True,
+    )
 
+    hc, sc = live["hard_error_count"], live["soft_error_count"]
+    pill_html = (
+        f"<span class='status-pill pill-red'>{hc} Urgent {'Problem' if hc == 1 else 'Problems'}</span>" if hc > 0 else
+        (f"<span class='status-pill' style='background:#FFFBEB;color:#B45309;border:1px solid #FCD34D;'>{sc} Minor {'Warning' if sc == 1 else 'Warnings'}</span>" if sc > 0 else
+         "<span class='status-pill pill-green'>All Clear · Ready</span>")
+    )
+    s0, a1, a2, a3, a4 = st.columns([2.2, 1.35, 1.05, 1.05, 1.15])
+    s0.markdown(f"<div class='slim-status-bar' style='margin:0;padding:8px 14px;'>{pill_html}<span>Sem {schedule.semester_id}</span></div>", unsafe_allow_html=True)
+    auto_clicked = a1.button("Fix All Problems", key="top_auto_clean_btn", type="primary", width="stretch")
+    undo_clicked = a2.button(f"Undo ({len(wb_state.history)})", key="top_undo_btn", disabled=not wb_state.history, width="stretch")
+    save_clicked = a3.button("Save Work", key="top_save_btn", width="stretch")
+    a4.download_button("Backup JSON", data=json.dumps(schedule.to_dict(), indent=2) + "\n", file_name=f"semester_{schedule.semester_id}_backup.json", mime="application/json", key="top_download_btn", width="stretch")
     if auto_clicked:
         _run_and_commit_auto_clean(wb_state, time_limit=time_limit, seed=seed)
     if undo_clicked:
@@ -1707,26 +1780,14 @@ def main() -> None:
         saved = ed.save_schedule_json(schedule, _REPO_ROOT / "data" / "edited_schedule.json")
         _flash_and_rerun("workbench_flash", "success", f"Saved your work safely to {saved}. Original school files were not changed.")
 
-    live = build_live_status_metrics(schedule)
-    _metric_row([
-        ("Urgent Problems", live["hard_error_count"]), ("Minor Warnings", live["soft_error_count"]),
-        ("Active Teachers", f"{live['active_instructors']} of {live['total_instructors']}"), ("Dropped Students", live["dropped_students"]),
-    ])
-
-    tab_specs: list[tuple[str, Callable[[], None]]] = [
-        ("Manual Builder", lambda: _render_manual_builder_tab(wb_state)),
-        ("Calendar", lambda: _render_calendar_tab(wb_state)),
-        ("2D Floor Plan", lambda: _render_floor_plan_tab(wb_state)),
-        ("Floor Plan Editor", lambda: _render_floorplan_editor_tab(wb_state)),
-        ("Errors Table", lambda: _render_errors_tab(schedule)),
-        ("Utilization & Peak Hours", lambda: _render_utilization_tab(schedule)),
-        ("Demand & Risk Scores", lambda: _render_ml_tab(wb_state, semesters, seed)),
-        ("Before / After Optimizer", lambda: _render_optimizer_tab(wb_state, time_limit, seed)),
-    ]
-    for tab, (_, render_fn) in zip(st.tabs([lbl for lbl, _ in tab_specs]), tab_specs):
-        with tab:
-            render_fn()
-
+    _flash_banner("workbench_flash")
+    active_section = st.radio("Section", list(ux.NAV_SECTIONS), key="active_section", horizontal=True, label_visibility="collapsed")
+    {
+        "Home & Fix": lambda: _render_home_section(wb_state, live, time_limit, seed),
+        "Schedules": lambda: _render_schedules_section(wb_state),
+        "Campus Map": lambda: _render_campus_map_section(wb_state),
+        "Reports & Export": lambda: _render_reports_section(wb_state, semesters, seed),
+    }[active_section]()
 
 if __name__ == "__main__":
     main()

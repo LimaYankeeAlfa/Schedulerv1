@@ -45,50 +45,100 @@ PLAIN_METRIC_LABELS: dict[str, str] = {
     "room_utilization": "Room Space Used",
 }
 PLAIN_ERROR_COLUMNS: list[str] = ["Urgency", "Problem", "Affected", "Classes", "What Happened", "How to Fix"]
+NAV_SECTIONS: tuple[str, ...] = ("Home & Fix", "Schedules", "Campus Map", "Reports & Export")
+_GUIDED_ACTION_GROUPS: tuple[tuple[dict[str, str], tuple[str, ...]], ...] = (
+    ({"label": "Fix Teacher Staffing", "section": "Schedules", "submode": "Manage Teachers"}, ("inactive_instructor", "instructor_time_overlap")),
+    ({"label": "Inspect Rooms on Map", "section": "Campus Map", "submode": "View Live Schedule"}, ("room_time_overlap", "room_under_capacity", "lab_in_non_lab_room")),
+    ({"label": "Fix Student Rosters", "section": "Schedules", "submode": "Manage Students"}, ("student_time_overlap", "missing_prerequisite", "dropped_student_enrolled")),
+    ({"label": "Review in Problems Report", "section": "Reports & Export", "submode": "Problems & Fixes"}, ("long_empty_gap", "far_apart_back_to_back", "excessive_daily_units")),
+)
+_GUIDED_ACTIONS_BY_CATEGORY: dict[str, dict[str, str]] = {
+    cat: action for action, cats in _GUIDED_ACTION_GROUPS for cat in cats
+}
 
 ADMIN_FRIENDLY_CSS: str = """<style>
-/* Calm, high-contrast modern admin layout for Streamlit (light & dark compatible) */
-.block-container { padding-top: 1.5rem !important; padding-bottom: 2.5rem !important; }
+/* Institutional Navy (#1B365D), Lighter-Navy highlights (#EBF1F8 / #D6E4F2 / #3B679E), Crisp White (#FFFFFF) */
+.block-container { padding-top: 1.25rem !important; padding-bottom: 2.5rem !important; }
 html, body, [class*="css"], .stMarkdown, .stMarkdown p, .stText, label,
-.stSelectbox label, .stTextInput label, .stNumberInput label, .stRadio label, .stCheckbox label {
-    font-size: 16px !important; line-height: 1.55 !important;
-}
-.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button {
-    min-height: 44px !important; padding: 0.55rem 1.2rem !important; font-size: 16px !important;
-    font-weight: 600 !important; border-radius: 10px !important;
-    transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease !important;
-}
-.stButton > button:hover, .stDownloadButton > button:hover, .stFormSubmitButton > button:hover {
-    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.12) !important; transform: translateY(-1px);
-}
-.stTabs [data-baseweb="tab-list"] {
-    gap: 0.45rem !important; padding: 6px !important; margin-bottom: 0.75rem !important; flex-wrap: wrap !important;
-    border-radius: 14px !important; border: 1px solid rgba(148, 163, 184, 0.28) !important; background: rgba(148, 163, 184, 0.10) !important;
-}
-.stTabs [data-baseweb="tab"] {
-    min-height: 44px !important; padding: 0.5rem 1.1rem !important; font-size: 15.5px !important; font-weight: 600 !important;
-    border-radius: 999px !important; border: 1px solid transparent !important; transition: background 0.15s ease, border-color 0.15s ease !important;
-}
-.stTabs [data-baseweb="tab"][aria-selected="true"] {
-    background: rgba(37, 99, 235, 0.14) !important; border-color: rgba(37, 99, 235, 0.45) !important; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
-}
+.stSelectbox label, .stTextInput label, .stNumberInput label, .stRadio label, .stCheckbox label { font-size: 16px !important; line-height: 1.55 !important; }
+h1, h2, h3, section[data-testid="stSidebar"] h1, section[data-testid="stSidebar"] h2, section[data-testid="stSidebar"] h3 { color: #1B365D !important; }
+section[data-testid="stSidebar"] { background: #F8FAFC !important; border-right: 1px solid #CBD5E1 !important; }
+.app-navy-header { background: linear-gradient(135deg, #1B365D 0%, #0F2544 100%); color: #FFFFFF; padding: 16px 22px; border-radius: 12px; margin: 0 0 14px; border-bottom: 4px solid #3B679E; box-shadow: 0 4px 14px rgba(15, 37, 68, 0.18); }
+.app-navy-header * { color: #FFFFFF !important; }
+.slim-status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: #F8FAFC; color: #0F2544; border: 1px solid #D6E4F2; border-radius: 10px; padding: 10px 16px; margin: 0 0 14px; font-size: 15px; font-weight: 500; }
+.slim-status-bar .status-pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+.slim-status-bar .pill-navy { background: #1B365D; color: #FFFFFF; }
+.slim-status-bar .pill-red { background: #FEF2F2; color: #B91C1C; border: 1px solid #FCA5A5; }
+.slim-status-bar .pill-green { background: #F0FDF4; color: #166534; border: 1px solid #86EFAC; }
+div[data-testid="stRadio"] > div[role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 0.5rem !important; padding: 6px !important; background: #F8FAFC !important; border: 1px solid #D6E4F2 !important; border-radius: 12px !important; }
+div[data-testid="stRadio"] > div[role="radiogroup"] > label { min-height: 44px !important; padding: 0.45rem 1.05rem !important; margin: 0 !important; border-radius: 999px !important; background: #FFFFFF !important; border: 1.5px solid #3B679E !important; color: #1B365D !important; font-weight: 600 !important; cursor: pointer !important; transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease !important; }
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:hover { background: #EBF1F8 !important; border-color: #1B365D !important; }
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:has(input:checked) { background: #1B365D !important; border-color: #3B679E !important; color: #FFFFFF !important; box-shadow: 0 2px 6px rgba(27, 54, 93, 0.25) !important; }
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:has(input:checked) * { color: #FFFFFF !important; font-weight: 700 !important; }
+.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button { min-height: 44px !important; padding: 0.55rem 1.2rem !important; font-size: 16px !important; font-weight: 600 !important; border-radius: 10px !important; background: #FFFFFF !important; color: #1B365D !important; border: 1.5px solid #3B679E !important; transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease !important; }
+.stButton > button:hover, .stDownloadButton > button:hover, .stFormSubmitButton > button:hover { background: #EBF1F8 !important; border-color: #1B365D !important; box-shadow: 0 3px 10px rgba(27, 54, 93, 0.14) !important; transform: translateY(-1px); }
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"], button[data-testid="baseButton-primary"] { background: #1B365D !important; color: #FFFFFF !important; border: 1.5px solid #1B365D !important; }
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primary"]:hover, button[data-testid="baseButton-primary"]:hover { background: #2B5082 !important; border-color: #2B5082 !important; }
+.stButton > button:focus-visible, input:focus, textarea:focus { outline: 2px solid #3B679E !important; box-shadow: 0 0 0 3px #D6E4F2 !important; }
+.stTabs [data-baseweb="tab-list"] { gap: 0.45rem !important; padding: 6px !important; margin-bottom: 0.75rem !important; flex-wrap: wrap !important; border-radius: 12px !important; border: 1px solid #D6E4F2 !important; background: #F8FAFC !important; }
+.stTabs [data-baseweb="tab"] { min-height: 44px !important; padding: 0.5rem 1.1rem !important; font-size: 15.5px !important; font-weight: 600 !important; border-radius: 999px !important; border: 1px solid transparent !important; color: #1B365D !important; }
+.stTabs [data-baseweb="tab"]:hover { background: #EBF1F8 !important; }
+.stTabs [data-baseweb="tab"][aria-selected="true"] { background: #1B365D !important; color: #FFFFFF !important; border-color: #3B679E !important; }
 .stTabs [data-baseweb="tab-highlight"] { display: none !important; }
-[data-testid="stMetric"] {
-    padding: 14px 16px !important; border-radius: 12px !important; background: rgba(148, 163, 184, 0.06) !important;
-    border: 1px solid rgba(148, 163, 184, 0.30) !important; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06) !important;
-}
-.health-card-red, .health-card-yellow, .health-card-green {
-    border-radius: 12px; padding: 16px 20px; margin: 0 0 18px; font-size: 16px; line-height: 1.55; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
-}
-.health-card-red { background: #FEF2F2; color: #7F1D1D; border: 1px solid #FCA5A5; border-left: 6px solid #DC2626; }
+[data-testid="stMetric"] { padding: 14px 16px !important; border-radius: 12px !important; background: #FFFFFF !important; border: 1px solid #D6E4F2 !important; box-shadow: 0 1px 4px rgba(15, 37, 68, 0.06) !important; }
+.health-card-red, .health-card-yellow, .health-card-green { border-radius: 12px; padding: 16px 20px; margin: 0 0 18px; font-size: 16px; line-height: 1.55; box-shadow: 0 2px 8px rgba(15, 37, 68, 0.06); }
+.health-card-red { background: #FEF2F2; color: #7F1D1D; border: 1px solid #FCA5A5; border-left: 6px solid #B91C1C; }
 .health-card-yellow { background: #FFFBEB; color: #78350F; border: 1px solid #FCD34D; border-left: 6px solid #D97706; }
 .health-card-green { background: #F0FDF4; color: #14532D; border: 1px solid #86EFAC; border-left: 6px solid #16A34A; }
 .health-card-red *, .health-card-yellow *, .health-card-green * { color: inherit !important; }
-.tab-guide-box {
-    background: rgba(37, 99, 235, 0.09); border: 1px solid rgba(37, 99, 235, 0.28); border-left: 5px solid #2563EB;
-    border-radius: 10px; padding: 13px 18px; margin: 0 0 18px; font-size: 16px; line-height: 1.55;
-}
+.tab-guide-box { background: #EBF1F8; color: #0F2544; border: 1px solid #D6E4F2; border-left: 5px solid #3B679E; border-radius: 10px; padding: 13px 18px; margin: 0 0 18px; font-size: 16px; line-height: 1.55; }
 </style>"""
+
+_DARK_MODE_CSS: str = """<style>
+/* Midnight Navy Dark Mode (#0B1526 canvas, #13233D cards, #60A5FA / #93C5FD accents) */
+[data-testid="stAppViewContainer"], [data-testid="stHeader"], body { background: #0B1526 !important; color: #F8FAFC !important; }
+.stMarkdown, .stMarkdown p, .stText, label, .stSelectbox label, .stTextInput label, .stNumberInput label, .stRadio label, .stCheckbox label { color: #F8FAFC !important; }
+h1, h2, h3 { color: #93C5FD !important; }
+section[data-testid="stSidebar"] { background: #13233D !important; border-right: 1px solid #233B5E !important; color: #E2E8F0 !important; }
+section[data-testid="stSidebar"] h1, section[data-testid="stSidebar"] h2, section[data-testid="stSidebar"] h3 { color: #93C5FD !important; }
+.app-navy-header { background: linear-gradient(135deg, #13233D 0%, #0F2544 100%) !important; border-bottom: 4px solid #60A5FA !important; }
+[data-testid="stMetric"], [data-testid="stExpander"], .slim-status-bar, div[data-testid="stRadio"] > div[role="radiogroup"], .stTabs [data-baseweb="tab-list"] { background: #13233D !important; border-color: #233B5E !important; color: #F8FAFC !important; }
+[data-testid="stMetric"] * { color: #F8FAFC !important; }
+div[data-testid="stRadio"] > div[role="radiogroup"] > label, .stButton > button, .stDownloadButton > button, .stFormSubmitButton > button { background: #1D3557 !important; border-color: #334E73 !important; color: #F8FAFC !important; }
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:hover, .stButton > button:hover, .stDownloadButton > button:hover, .stFormSubmitButton > button:hover { background: #2B5082 !important; border-color: #60A5FA !important; color: #FFFFFF !important; }
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:has(input:checked), .stTabs [data-baseweb="tab"][aria-selected="true"] { background: #2B5082 !important; border-color: #93C5FD !important; color: #FFFFFF !important; }
+.stTabs [data-baseweb="tab"] { color: #CBD5E1 !important; }
+.stTabs [data-baseweb="tab"]:hover { background: #1D3557 !important; color: #93C5FD !important; }
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"], button[data-testid="baseButton-primary"] { background: #3B679E !important; border-color: #60A5FA !important; color: #FFFFFF !important; }
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primary"]:hover, button[data-testid="baseButton-primary"]:hover { background: #4A7AB5 !important; border-color: #93C5FD !important; }
+.tab-guide-box { background: #13233D !important; border: 1px solid #233B5E !important; border-left: 5px solid #60A5FA !important; color: #E2E8F0 !important; }
+.health-card-red { background: #2A1215 !important; color: #FCA5A5 !important; border: 1px solid #7F1D1D !important; border-left: 6px solid #EF4444 !important; }
+.health-card-yellow { background: #2B210E !important; color: #FDE68A !important; border: 1px solid #78350F !important; border-left: 6px solid #F59E0B !important; }
+.health-card-green { background: #0D2818 !important; color: #86EFAC !important; border: 1px solid #14532D !important; border-left: 6px solid #22C55E !important; }
+input, textarea, [data-baseweb="select"] > div { background: #1D3557 !important; border-color: #334E73 !important; color: #F8FAFC !important; }
+</style>"""
+
+
+def get_admin_css(dark_mode: bool = False) -> str:
+    """Return Light Mode CSS, or Light + Midnight Navy Dark Mode override CSS."""
+    return f"{ADMIN_FRIENDLY_CSS}\n{_DARK_MODE_CSS}" if dark_mode else ADMIN_FRIENDLY_CSS
+
+
+def plotly_theme_layout(dark_mode: bool = False) -> dict[str, Any]:
+    """Return Plotly update_layout kwargs matching Light or Midnight Navy Dark Mode."""
+    if not dark_mode:
+        return {"paper_bgcolor": "#FFFFFF", "plot_bgcolor": "#FFFFFF", "font": {"color": "#0F172A"}}
+    return {
+        "paper_bgcolor": "#13233D", "plot_bgcolor": "#0B1526", "font": {"color": "#F8FAFC"},
+        "legend": {"bgcolor": "rgba(19, 35, 61, 0.94)", "bordercolor": "#334E73", "font": {"color": "#F8FAFC"}},
+        "xaxis": {"gridcolor": "#233B5E", "tickfont": {"color": "#CBD5E1"}, "title_font": {"color": "#E2E8F0"}},
+        "yaxis": {"gridcolor": "#233B5E", "tickfont": {"color": "#CBD5E1"}, "title_font": {"color": "#E2E8F0"}},
+    }
+
+
+def guided_action_for_category(category: str) -> dict[str, str]:
+    """Return guided navigation metadata (label, section, submode) for an error category."""
+    return dict(_GUIDED_ACTIONS_BY_CATEGORY.get(category, _GUIDED_ACTION_GROUPS[-1][0]))
 
 
 def _plural(count: int, singular: str, plural: str | None = None) -> str:
@@ -180,10 +230,16 @@ def build_schedule_health_banner(schedule: SemesterSchedule) -> dict[str, Any]:
         summary = "Every class has an active teacher, a suitable room, and a conflict-free roster with zero comfort warnings."
         action = "Your schedule is ready to share with teachers and students."
 
+    guided_actions = [
+        {"category": cat, "title": _catalog_entry(cat, "hard")["title"], "count": count, **guided_action_for_category(cat)}
+        for (rank, cat), count in sorted_groups if rank == 0
+    ][:3]
+
     return {
         "level": level, "headline": headline, "summary": summary,
         "issue_bullets": issue_bullets, "recommended_action": action,
         "urgent_count": urgent, "advisory_count": advisory,
+        "guided_actions": guided_actions,
     }
 
 

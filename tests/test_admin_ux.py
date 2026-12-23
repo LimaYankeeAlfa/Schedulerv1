@@ -20,6 +20,8 @@ from src.admin_ux import (
     format_section_friendly,
     format_student_friendly,
     format_time_range_12h,
+    get_admin_css,
+    plotly_theme_layout,
 )
 from src.models import (
     Course,
@@ -390,6 +392,44 @@ def test_admin_ux_css_and_pure_import_without_streamlit() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_navy_palette_dark_mode_css_and_plotly_theme_layout() -> None:
+    light_css = get_admin_css(False)
+    assert light_css == ADMIN_FRIENDLY_CSS
+    assert "border-bottom: 4px solid #3B679E" in light_css
+    assert "background: #EBF1F8" in light_css
+    assert "#D6E4F2" in light_css
+
+    primary_lines = [line for line in light_css.splitlines() if 'kind="primary"' in line]
+    assert primary_lines
+    assert any("#1B365D" in line for line in primary_lines)
+    assert any("#2B5082" in line for line in primary_lines)
+    assert all("#B91C1C" not in line for line in primary_lines)
+
+    red_lines = [line for line in light_css.splitlines() if "#B91C1C" in line]
+    assert len(red_lines) == 2
+    assert all((".pill-red" in line or ".health-card-red" in line) for line in red_lines)
+
+    dark_css = get_admin_css(True)
+    assert dark_css.startswith(ADMIN_FRIENDLY_CSS)
+    for token in ("#0B1526", "#13233D", "#60A5FA", "#1D3557", "#3B679E", "#4A7AB5", "#2A1215", "#2B210E", "#0D2818"):
+        assert token in dark_css
+
+    light_layout = plotly_theme_layout(False)
+    assert light_layout == {
+        "paper_bgcolor": "#FFFFFF",
+        "plot_bgcolor": "#FFFFFF",
+        "font": {"color": "#0F172A"},
+    }
+
+    dark_layout = plotly_theme_layout(True)
+    assert dark_layout["paper_bgcolor"] == "#13233D"
+    assert dark_layout["plot_bgcolor"] == "#0B1526"
+    assert dark_layout["font"]["color"] == "#F8FAFC"
+    assert dark_layout["legend"]["bordercolor"] == "#334E73"
+    assert dark_layout["xaxis"]["gridcolor"] == "#233B5E"
+    assert dark_layout["yaxis"]["gridcolor"] == "#233B5E"
 
 
 def test_floorplan_canvas_accessibility_enhancements() -> None:

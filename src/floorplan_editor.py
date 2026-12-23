@@ -612,6 +612,7 @@ def build_custom_floorplan_preview_figure(
 def render_floorplan_canvas(
     *, floor_layout: FloorLayout, selected_id: str | None = None,
     preview_statuses: dict[str, dict[str, Any]] | None = None, key: str = "floorplan_canvas",
+    dark_mode: bool = False,
 ) -> dict[str, Any] | None:
     """Render the zero-dependency HTML/SVG drag-and-drop floor plan canvas in Streamlit."""
     global _FLOORPLAN_CANVAS_COMPONENT
@@ -619,5 +620,5 @@ def render_floorplan_canvas(
         import streamlit.components.v1 as components
 
         _FLOORPLAN_CANVAS_COMPONENT = components.declare_component("floorplan_canvas", path=str(Path(__file__).resolve().parent / "components" / "floorplan_canvas"))
-    result = _FLOORPLAN_CANVAS_COMPONENT(floor_layout=floor_layout.to_dict(), selected_id=selected_id, preview_statuses=preview_statuses or {}, key=key, default=None)
+    result = _FLOORPLAN_CANVAS_COMPONENT(floor_layout=floor_layout.to_dict(), selected_id=selected_id, preview_statuses=preview_statuses or {}, dark_mode=bool(dark_mode), key=key, default=None)
     return result if isinstance(result, dict) else None
