@@ -74,6 +74,11 @@
   - *Deliverables:* Pure irregular-student resolution engine (`src/irregular_resolver.py`): (1) `reassign_irregular_sections` switches irregular students to conflict-free, lower-gap/lower-walk sections of the same course with spare capacity instead of forcing whole 30-student regular blocks to move, (2) `suggest_replacement_courses` and `apply_replacement_course` recommend and enroll eligible conflict-free replacement classes when a student lacks a prerequisite, and (3) CP-SAT optimizer integration (`src/optimizer.py`) running the section-switching pre-pass, boosting irregular student comfort weighting (`3x`), and recording `switched_irregular_sections` and `replacement_suggestions` on `OptimizationResult`; wired into plain-English controls in `src/dashboard.py` (**Manual Builder -> Students** and **Before / After Optimizer**), plus tests in `tests/test_irregular_resolver.py`, `tests/test_optimizer.py`, and `tests/test_dashboard.py`.
   - *Done when:* `pytest tests/test_irregular_resolver.py tests/test_optimizer.py tests/test_dashboard.py` and `scripts\verify.bat` pass with 0 regressions, irregular overlaps/comfort issues resolve via section switching without disturbing regular blocks where alternatives exist, replacement suggestions satisfy all prerequisites and time constraints, and `data/*.json` stays untouched.
 
+- [x] **T-019:** 50% Codebase Compaction & UI/UX Polish (`src/`)
+  - *Deliverables:* Behavior-preserving refactoring cutting `src/` from `16,742` measured lines to `<= 8,371` lines (`>= 50%` reduction) by removing redundant boilerplate, consolidating shared helpers, and refactoring the monolithic `src/dashboard.py` (`4,482` -> `<= 1,600` lines), while improving UI/UX polish (crisp visual hierarchy, progressive-disclosure forms, unified dark/light-safe `theme=None` Plotly charts, and polished SVG canvas drag feedback) with zero lost functionality and zero new dependencies.
+  - *Done when:* Exact non-cache `src/` line count is `<= 8,371`, all 136+ tests pass via `scripts\verify.bat` with exit code 0, `data/*.json` files remain untouched, and headless Streamlit returns HTTP 200.
+
+
 
 
 

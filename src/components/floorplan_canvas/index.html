@@ -5,171 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Floor Plan Editor Canvas</title>
   <style>
-    :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --border: #cbd5e1;
-      --text: #0f172a;
-      --muted: #475569;
-      --accent: #2563eb;
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
+    :root { --bg: #f8fafc; --surface: #ffffff; --border: #cbd5e1; --text: #0f172a; --accent: #1d4ed8; }
+    * { box-sizing: border-box; }
     html, body {
-      margin: 0;
-      padding: 0;
-      background: transparent;
-      color: var(--text);
+      margin: 0; padding: 0; background: transparent; color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      user-select: none;
-      -webkit-user-select: none;
+      user-select: none; -webkit-user-select: none;
     }
-
-    .wrapper {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
-    }
-
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 10px 14px;
-      background: var(--bg);
-      border-bottom: 1px solid var(--border);
-      font-size: 13.5px;
-    }
-
-    .toolbar-left {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-
-    .toolbar-title {
-      font-weight: 600;
-      color: var(--text);
-    }
-
-    .snap-toggle {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 4px 10px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: #ffffff;
-      color: var(--text);
-      font-size: 13.5px;
-      cursor: pointer;
-    }
-
-    .snap-toggle input {
-      width: 16px;
-      height: 16px;
-      margin: 0;
-      cursor: pointer;
-    }
-
-    .readout {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 13px;
-      color: #1e293b;
-      background: #e2e8f0;
-      padding: 4px 10px;
-      border-radius: 6px;
-    }
-
-    .readout.active {
-      background: #dbeafe;
-      color: #1d4ed8;
-      font-weight: 600;
-    }
-
-    .canvas-shell {
-      position: relative;
-      width: 100%;
-      background: #ffffff;
-      padding: 10px;
-    }
-
-    svg#floorplan-svg {
-      display: block;
-      width: 100%;
-      height: auto;
-      max-height: 560px;
-      border: 1px solid #94a3b8;
-      border-radius: 6px;
-      background: #ffffff;
-      touch-action: none;
-    }
-
-    .draggable {
-      cursor: grab;
-    }
-
-    .draggable.dragging {
-      cursor: grabbing;
-      opacity: 0.92;
-    }
-
-    .resize-handle {
-      cursor: nwse-resize;
-    }
-
-    .item-label {
-      pointer-events: none;
-      font-weight: 600;
-      fill: #0f172a;
-      text-anchor: middle;
-      dominant-baseline: central;
-    }
-
-    .item-sublabel {
-      pointer-events: none;
-      fill: #334155;
-      text-anchor: middle;
-      dominant-baseline: central;
-    }
-
-    .legend {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px 16px;
-      padding: 10px 14px;
-      background: var(--bg);
-      border-top: 1px solid var(--border);
-      font-size: 12.5px;
-      color: #1e293b;
-    }
-
-    .legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .swatch {
-      width: 14px;
-      height: 14px;
-      border-radius: 3px;
-      border: 2px solid currentColor;
-      display: inline-block;
-    }
-
-    .swatch.dashed {
-      border-style: dashed;
-    }
+    .wrapper { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--border); font-size: 13.5px; }
+    .toolbar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .toolbar-title { font-weight: 600; color: var(--text); }
+    .snap-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: #ffffff; color: var(--text); font-size: 13.5px; cursor: pointer; }
+    .snap-toggle input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+    .readout { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: #1e293b; background: #ffffff; border: 1px solid var(--border); padding: 4px 12px; border-radius: 999px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05); }
+    .readout.active { background: #eff6ff; border-color: #93c5fd; color: var(--accent); font-weight: 600; }
+    .canvas-shell { position: relative; width: 100%; background: #ffffff; padding: 10px; }
+    svg#floorplan-svg { display: block; width: 100%; height: auto; max-height: 560px; border: 1px solid #94a3b8; border-radius: 6px; background: #ffffff; touch-action: none; }
+    .draggable { cursor: grab; }
+    .draggable.dragging { cursor: grabbing; opacity: 0.94; filter: url(#drag-shadow); }
+    .resize-handle { cursor: nwse-resize; }
+    .item-label, .item-sublabel { pointer-events: none; text-anchor: middle; dominant-baseline: central; }
+    .item-label { font-weight: 600; fill: #0f172a; }
+    .item-sublabel { fill: #334155; }
+    .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px; background: var(--bg); border-top: 1px solid var(--border); font-size: 12.5px; color: #1e293b; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 14px; height: 14px; border-radius: 3px; border: 2px solid currentColor; display: inline-block; }
+    .swatch.dashed { border-style: dashed; }
   </style>
 </head>
 <body>
@@ -184,22 +46,10 @@
       </div>
       <div class="readout" id="coord-readout">Tip: Click a room to edit it, drag to move, or drag the blue corner to resize</div>
     </div>
-
     <div class="canvas-shell">
       <svg id="floorplan-svg" viewBox="0 0 120 80" preserveAspectRatio="none"></svg>
     </div>
-
-    <div class="legend" id="legend-bar">
-      <span class="legend-item"><span class="swatch" style="background:#e8f5e9;color:#2e7d32;"></span>Available</span>
-      <span class="legend-item"><span class="swatch" style="background:#e3f2fd;color:#1565c0;"></span>Occupied</span>
-      <span class="legend-item"><span class="swatch" style="background:#fff3e0;color:#ef6c00;"></span>Unstaffed</span>
-      <span class="legend-item"><span class="swatch" style="background:#ffebee;color:#c62828;"></span>Conflict</span>
-      <span class="legend-item"><span class="swatch dashed" style="background:#f1f5f9;color:#475569;"></span>Visual Only</span>
-      <span class="legend-item"><span class="swatch" style="background:#e2e8f0;color:#64748b;"></span>Corridor</span>
-      <span class="legend-item"><span class="swatch" style="background:#fef3c7;color:#d97706;"></span>Entrance</span>
-      <span class="legend-item"><span class="swatch" style="background:#ede9fe;color:#7c3aed;"></span>Stairs</span>
-      <span class="legend-item"><span class="swatch" style="background:#e0f2fe;color:#0284c7;"></span>Elevator</span>
-    </div>
+    <div class="legend" id="legend-bar"></div>
   </div>
 
   <script>
@@ -207,869 +57,360 @@
       "use strict";
 
       const SVG_NS = "http://www.w3.org/2000/svg";
-
       const STATUS_STYLES = {
-        available: { fill: "#E8F5E9", stroke: "#2E7D32" },
-        occupied: { fill: "#E3F2FD", stroke: "#1565C0" },
-        unstaffed: { fill: "#FFF3E0", stroke: "#EF6C00" },
-        conflict: { fill: "#FFEBEE", stroke: "#C62828" }
+        available: { fill: "#E8F5E9", stroke: "#2E7D32" }, occupied: { fill: "#E3F2FD", stroke: "#1565C0" },
+        unstaffed: { fill: "#FFF3E0", stroke: "#EF6C00" }, conflict: { fill: "#FFEBEE", stroke: "#C62828" }
       };
-
-      const ROOM_TYPE_STYLES = {
-        lecture: { fill: "#EFF6FF", stroke: "#2563EB", badge: "LEC" },
-        lab: { fill: "#ECFDF5", stroke: "#059669", badge: "LAB" },
-        seminar: { fill: "#FEFCE8", stroke: "#CA8A04", badge: "SEM" },
-        office: { fill: "#F5F3FF", stroke: "#7C3AED", badge: "OFF" }
+      const ROOM_TYPES = {
+        lecture: { fill: "#EFF6FF", stroke: "#2563EB" }, lab: { fill: "#ECFDF5", stroke: "#059669" },
+        seminar: { fill: "#FEFCE8", stroke: "#CA8A04" }, office: { fill: "#F5F3FF", stroke: "#7C3AED" }
       };
-
-      const FIXTURE_STYLES = {
-        corridor: { fill: "#E2E8F0", stroke: "#64748B", glyph: "=" },
-        entrance: { fill: "#FEF3C7", stroke: "#D97706", glyph: "IN" },
-        stairs: { fill: "#EDE9FE", stroke: "#7C3AED", glyph: "ST" },
-        elevator: { fill: "#E0F2FE", stroke: "#0284C7", glyph: "EL" }
+      const FIXTURES = {
+        corridor: { fill: "#E2E8F0", stroke: "#64748B", glyph: "=" }, entrance: { fill: "#FEF3C7", stroke: "#D97706", glyph: "IN" },
+        stairs: { fill: "#EDE9FE", stroke: "#7C3AED", glyph: "ST" }, elevator: { fill: "#E0F2FE", stroke: "#0284C7", glyph: "EL" }
       };
+      const LEGEND = [
+        ["Available", "#e8f5e9", "#2e7d32"], ["Occupied", "#e3f2fd", "#1565c0"], ["Unstaffed", "#fff3e0", "#ef6c00"],
+        ["Conflict", "#ffebee", "#c62828"], ["Visual Only", "#f1f5f9", "#475569", 1], ["Corridor", "#e2e8f0", "#64748b"],
+        ["Entrance", "#fef3c7", "#d97706"], ["Stairs", "#ede9fe", "#7c3aed"], ["Elevator", "#e0f2fe", "#0284c7"]
+      ];
 
-      const wrapperEl = document.getElementById("canvas-wrapper");
-      const svgEl = document.getElementById("floorplan-svg");
-      const titleEl = document.getElementById("toolbar-title");
-      const readoutEl = document.getElementById("coord-readout");
-      const snapCheckbox = document.getElementById("snap-checkbox");
-      const snapLabel = document.getElementById("snap-label");
+      const $ = (id) => document.getElementById(id);
+      const [wrapperEl, svgEl, titleEl, readoutEl, snapCheckbox, snapLabel, legendEl] =
+        ["canvas-wrapper", "floorplan-svg", "toolbar-title", "coord-readout", "snap-checkbox", "snap-label", "legend-bar"].map($);
+      legendEl.innerHTML = LEGEND.map(([label, bg, fg, dashed]) =>
+        '<span class="legend-item"><span class="swatch' + (dashed ? " dashed" : "") +
+        '" style="background:' + bg + ";color:" + fg + ';"></span>' + label + "</span>"
+      ).join("");
 
-      let state = {
-        floorLayout: {
-          floor_number: 1,
-          width: 120,
-          height: 80,
-          grid_size: 5,
-          rooms: [],
-          fixtures: []
-        },
-        selectedId: null,
-        previewStatuses: {},
-        snapEnabled: true
+      const state = {
+        floorLayout: { floor_number: 1, width: 120, height: 80, grid_size: 5, rooms: [], fixtures: [] },
+        selectedId: null, previewStatuses: {}, snapEnabled: true
       };
+      let eventCounter = 0, dragSession = null, pendingRenderArgs = null, optimisticCommit = null, lastSentHeight = 0;
 
-      let eventCounter = 0;
-      let dragSession = null;
-      let pendingRenderArgs = null;
-      let optimisticCommit = null;
-      let lastSentHeight = 0;
-
-      function postToStreamlit(type, payload) {
-        const message = Object.assign({ isStreamlitMessage: true, type: type }, payload || {});
-        window.parent.postMessage(message, "*");
-      }
-
-      function sendComponentReady() {
-        postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
-      }
-
+      // Streamlit Component v1 protocol + geometry helpers
+      const postToStreamlit = (type, payload) =>
+        window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, payload || {}), "*");
+      const emitValue = (value) => postToStreamlit("streamlit:setComponentValue", { value, dataType: "json" });
+      const nextEventId = () => "evt-" + Date.now() + "-" + (++eventCounter);
+      const round2 = (v) => { const r = Math.round(v * 100) / 100; return r === 0 ? 0 : r; };
+      const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+      const approxEq = (a, b) => Math.abs(Number(a) - Number(b)) < 0.05;
+      const effectiveGrid = () => (state.snapEnabled ? Math.max(0, Number((state.floorLayout || {}).grid_size) || 0) : 0);
+      const snapVal = (v, g) => (g > 0 ? round2(Math.round(v / g) * g) : round2(v));
+      const canvasDims = () => {
+        const f = state.floorLayout || {};
+        return [Math.max(10, Number(f.width) || 120), Math.max(10, Number(f.height) || 80)];
+      };
+      const setReadout = (text, active) => {
+        readoutEl.textContent = text;
+        readoutEl.classList.toggle("active", Boolean(active));
+      };
       function sendFrameHeight() {
-        const rectH = wrapperEl ? Math.ceil(wrapperEl.getBoundingClientRect().height) : 0;
-        const height = Math.max(320, rectH + 6);
+        const height = Math.max(320, (wrapperEl ? Math.ceil(wrapperEl.getBoundingClientRect().height) : 0) + 6);
         if (Math.abs(height - lastSentHeight) >= 2) {
           lastSentHeight = height;
-          postToStreamlit("streamlit:setFrameHeight", { height: height });
+          postToStreamlit("streamlit:setFrameHeight", { height });
         }
       }
-
-      function emitComponentValue(value) {
-        postToStreamlit("streamlit:setComponentValue", {
-          value: value,
-          dataType: "json"
-        });
-      }
-
-      function nextEventId() {
-        eventCounter += 1;
-        return "evt-" + Date.now() + "-" + eventCounter;
-      }
-
-      function round2(val) {
-        const r = Math.round(val * 100) / 100;
-        return r === 0 ? 0 : r;
-      }
-
-      function effectiveGridSize() {
-        const raw = Math.max(0, Number((state.floorLayout || {}).grid_size) || 0);
-        return state.snapEnabled ? raw : 0;
-      }
-
-      function snapValue(val, gridSize) {
-        if (gridSize > 0) {
-          return round2(Math.round(val / gridSize) * gridSize);
-        }
-        return round2(val);
-      }
-
-      function clampRawPosition(x, y, width, height, canvasW, canvasH) {
-        const maxX = Math.max(0, canvasW - width);
-        const maxY = Math.max(0, canvasH - height);
+      function snapAndClampPos(x, y, w, h, cw, ch, g) {
+        const cap = (v, max) => (v > max ? (g > 0 ? round2(Math.floor(max / g) * g) : round2(max)) : v);
         return {
-          x: round2(Math.min(maxX, Math.max(0, x))),
-          y: round2(Math.min(maxY, Math.max(0, y)))
+          x: Math.max(0, cap(Math.max(0, snapVal(x, g)), Math.max(0, cw - w))),
+          y: Math.max(0, cap(Math.max(0, snapVal(y, g)), Math.max(0, ch - h)))
         };
       }
-
-      function snapAndClampPosition(x, y, width, height, canvasW, canvasH, gridSize) {
-        const maxX = Math.max(0, canvasW - width);
-        const maxY = Math.max(0, canvasH - height);
-        let sx = snapValue(x, gridSize);
-        let sy = snapValue(y, gridSize);
-        if (sx < 0) sx = 0;
-        if (sx > maxX) sx = gridSize > 0 ? round2(Math.floor(maxX / gridSize) * gridSize) : round2(maxX);
-        if (sy < 0) sy = 0;
-        if (sy > maxY) sy = gridSize > 0 ? round2(Math.floor(maxY / gridSize) * gridSize) : round2(maxY);
-        return { x: Math.max(0, sx), y: Math.max(0, sy) };
+      function snapAndClampSize(w, h, x, y, cw, ch, g) {
+        const minS = g > 0 ? Math.min(g, 4) : 2;
+        const maxW = Math.max(minS, cw - x), maxH = Math.max(minS, ch - y);
+        return {
+          width: round2(clamp(snapVal(clamp(w, minS, maxW), g), minS, maxW)),
+          height: round2(clamp(snapVal(clamp(h, minS, maxH), g), minS, maxH))
+        };
       }
-
-      function snapAndClampSize(w, h, x, y, canvasW, canvasH, gridSize) {
-        const minSize = gridSize > 0 ? Math.min(gridSize, 4) : 2;
-        const maxW = Math.max(minSize, canvasW - x);
-        const maxH = Math.max(minSize, canvasH - y);
-        let sw = snapValue(Math.max(minSize, Math.min(maxW, w)), gridSize);
-        let sh = snapValue(Math.max(minSize, Math.min(maxH, h)), gridSize);
-        if (sw < minSize) sw = minSize;
-        if (sh < minSize) sh = minSize;
-        if (sw > maxW) sw = round2(maxW);
-        if (sh > maxH) sh = round2(maxH);
-        return { width: sw, height: sh };
-      }
-
       function clientToSvgPoint(clientX, clientY) {
         const rect = svgEl.getBoundingClientRect();
-        const floor = state.floorLayout || {};
-        const canvasW = Math.max(10, Number(floor.width) || 120);
-        const canvasH = Math.max(10, Number(floor.height) || 80);
-        if (rect.width <= 0 || rect.height <= 0) {
-          return { x: 0, y: 0 };
-        }
-        return {
-          x: ((clientX - rect.left) / rect.width) * canvasW,
-          y: ((clientY - rect.top) / rect.height) * canvasH
-        };
+        if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+        const [cw, ch] = canvasDims();
+        return { x: ((clientX - rect.left) / rect.width) * cw, y: ((clientY - rect.top) / rect.height) * ch };
       }
-
-      function svgElCreate(tag, attrs) {
-        const el = document.createElementNS(SVG_NS, tag);
-        if (attrs) {
-          Object.keys(attrs).forEach(function (key) {
-            el.setAttribute(key, String(attrs[key]));
-          });
-        }
-        return el;
+      function svgElCreate(tag, attrs, text) {
+        const node = document.createElementNS(SVG_NS, tag);
+        if (attrs) Object.keys(attrs).forEach((k) => node.setAttribute(k, String(attrs[k])));
+        if (text !== undefined) node.textContent = text;
+        return node;
       }
-
-      function setReadout(text, active) {
-        readoutEl.textContent = text;
-        if (active) {
-          readoutEl.classList.add("active");
-        } else {
-          readoutEl.classList.remove("active");
-        }
-      }
-
-      function findItemInLayout(layout, kind, id) {
-        if (!layout) return null;
-        if (kind === "room" && Array.isArray(layout.rooms)) {
-          return layout.rooms.find(function (r) { return r.item_id === id; }) || null;
-        }
-        if (kind === "fixture" && Array.isArray(layout.fixtures)) {
-          return layout.fixtures.find(function (f) { return f.fixture_id === id; }) || null;
-        }
-        return null;
-      }
-
-      function approxEq(a, b) {
-        return Math.abs(Number(a) - Number(b)) < 0.05;
-      }
-
-      function resolveRoomStyle(room) {
-        const statuses = state.previewStatuses || {};
-        const overlay = statuses[room.item_id] || (room.linked_room_id ? statuses[room.linked_room_id] : null);
-        if (overlay) {
-          const statusStyle = STATUS_STYLES[overlay.status] || {};
-          return {
-            fill: overlay.fill || statusStyle.fill || "#E3F2FD",
-            stroke: overlay.color || statusStyle.stroke || "#1565C0",
-            dashed: false,
-            sublabel: overlay.course_ids && overlay.course_ids.length
-              ? overlay.course_ids.join("/") + " (" + overlay.enrolled_count + "/" + overlay.capacity + ")"
-              : "Cap " + room.capacity + " (" + (overlay.label || overlay.status || "Linked") + ")"
-          };
-        }
-
-        if (!room.linked_room_id) {
-          return {
-            fill: "#F1F5F9",
-            stroke: "#475569",
-            dashed: true,
-            sublabel: (room.room_type || "room") + " | " + room.capacity
-          };
-        }
-
-        const typeStyle = ROOM_TYPE_STYLES[room.room_type] || ROOM_TYPE_STYLES.lecture;
-        return {
-          fill: typeStyle.fill,
-          stroke: typeStyle.stroke,
-          dashed: false,
-          sublabel: (room.room_type || "room") + " | " + room.capacity
-        };
-      }
-
-      function drawFixtureDecoration(group, fixture, style) {
-        const x = Number(fixture.x);
-        const y = Number(fixture.y);
-        const w = Number(fixture.width);
-        const h = Number(fixture.height);
-
-        if (fixture.kind === "stairs") {
-          const steps = Math.max(3, Math.min(8, Math.floor(w / 2)));
-          const stepW = w / steps;
-          for (let i = 1; i < steps; i += 1) {
-            group.appendChild(svgElCreate("line", {
-              x1: x + i * stepW,
-              y1: y + 0.4,
-              x2: x + i * stepW,
-              y2: y + h - 0.4,
-              stroke: style.stroke,
-              "stroke-width": 0.3,
-              opacity: 0.65
-            }));
-          }
-        } else if (fixture.kind === "corridor") {
-          group.appendChild(svgElCreate("line", {
-            x1: x + 1,
-            y1: y + h / 2,
-            x2: x + w - 1,
-            y2: y + h / 2,
-            stroke: style.stroke,
-            "stroke-width": 0.35,
-            "stroke-dasharray": "1.6 1.2",
-            opacity: 0.7
-          }));
-        } else if (fixture.kind === "elevator") {
-          group.appendChild(svgElCreate("rect", {
-            x: x + 0.8,
-            y: y + 0.8,
-            width: Math.max(0.5, w - 1.6),
-            height: Math.max(0.5, h - 1.6),
-            fill: "none",
-            stroke: style.stroke,
-            "stroke-width": 0.3,
-            "stroke-dasharray": "1 0.8",
-            opacity: 0.75
-          }));
-        } else if (fixture.kind === "entrance") {
-          group.appendChild(svgElCreate("line", {
-            x1: x + w * 0.25,
-            y1: y + h,
-            x2: x + w * 0.75,
-            y2: y + h,
-            stroke: "#B45309",
-            "stroke-width": 0.9
-          }));
-        }
-      }
-
-      function clearGuides() {
-        const guideLayer = svgEl.querySelector("#drag-guides");
-        if (!guideLayer) return;
-        while (guideLayer.firstChild) {
-          guideLayer.removeChild(guideLayer.firstChild);
-        }
-      }
-
-      function renderGhostAndGuides(x, y, width, height, rotation, canvasW, canvasH) {
-        const guideLayer = svgEl.querySelector("#drag-guides");
-        if (!guideLayer) return;
-        clearGuides();
-
-        guideLayer.appendChild(svgElCreate("line", {
-          x1: x,
-          y1: 0,
-          x2: x,
-          y2: canvasH,
-          stroke: "#2563EB",
-          "stroke-width": 0.28,
-          "stroke-dasharray": "1.2 1.2",
-          opacity: 0.65
-        }));
-        guideLayer.appendChild(svgElCreate("line", {
-          x1: 0,
-          y1: y,
-          x2: canvasW,
-          y2: y,
-          stroke: "#2563EB",
-          "stroke-width": 0.28,
-          "stroke-dasharray": "1.2 1.2",
-          opacity: 0.65
-        }));
-
-        const cx = x + width / 2;
-        const cy = y + height / 2;
-        const ghostAttrs = {
-          x: x,
-          y: y,
-          width: width,
-          height: height,
-          rx: 0.8,
-          fill: "rgba(37, 99, 235, 0.12)",
-          stroke: "#2563EB",
-          "stroke-width": 0.65,
-          "stroke-dasharray": "1.6 1.0"
-        };
-        if (rotation) {
-          ghostAttrs.transform = "rotate(" + rotation + " " + cx + " " + cy + ")";
-        }
-        guideLayer.appendChild(svgElCreate("rect", ghostAttrs));
-      }
-
-      function addResizeHandle(group, kind, item, x, y, w, h) {
-        const handleSize = Math.max(2.6, Math.min(4.0, Math.min(w, h) * 0.36));
-        const handle = svgElCreate("rect", {
-          x: x + w - handleSize * 0.7,
-          y: y + h - handleSize * 0.7,
-          width: handleSize,
-          height: handleSize,
-          rx: 0.35,
-          fill: "#2563EB",
-          stroke: "#FFFFFF",
-          "stroke-width": 0.35,
-          class: "resize-handle"
-        });
-        handle.addEventListener("pointerdown", function (ev) {
+      function bindLeftPointerDown(node, handler) {
+        node.addEventListener("pointerdown", (ev) => {
           if (ev.button !== 0) return;
           ev.preventDefault();
           ev.stopPropagation();
-          startInteraction(ev, group, kind, item, "resize");
+          handler(ev);
         });
-        group.appendChild(handle);
       }
 
+      // Styling, decorations, ghost guides, and SVG rendering
+      function resolveRoomStyle(room) {
+        const statuses = state.previewStatuses || {};
+        const ov = statuses[room.item_id] || (room.linked_room_id ? statuses[room.linked_room_id] : null);
+        if (ov) {
+          const st = STATUS_STYLES[ov.status] || {};
+          return {
+            fill: ov.fill || st.fill || "#E3F2FD", stroke: ov.color || st.stroke || "#1565C0", dashed: false,
+            sublabel: ov.course_ids && ov.course_ids.length
+              ? ov.course_ids.join("/") + " (" + ov.enrolled_count + "/" + ov.capacity + ")"
+              : "Cap " + room.capacity + " (" + (ov.label || ov.status || "Linked") + ")"
+          };
+        }
+        const sub = (room.room_type || "room") + " | " + room.capacity;
+        if (!room.linked_room_id) return { fill: "#F1F5F9", stroke: "#475569", dashed: true, sublabel: sub };
+        const ts = ROOM_TYPES[room.room_type] || ROOM_TYPES.lecture;
+        return { fill: ts.fill, stroke: ts.stroke, dashed: false, sublabel: sub };
+      }
+      function drawFixtureDecoration(group, fx, style, x, y, w, h) {
+        if (fx.kind === "stairs") {
+          const steps = clamp(Math.floor(w / 2), 3, 8), stepW = w / steps;
+          for (let i = 1; i < steps; i += 1) {
+            group.appendChild(svgElCreate("line", {
+              x1: x + i * stepW, y1: y + 0.4, x2: x + i * stepW, y2: y + h - 0.4,
+              stroke: style.stroke, "stroke-width": 0.3, opacity: 0.65
+            }));
+          }
+        } else if (fx.kind === "corridor") {
+          group.appendChild(svgElCreate("line", { x1: x + 1, y1: y + h / 2, x2: x + w - 1, y2: y + h / 2, stroke: style.stroke, "stroke-width": 0.35, "stroke-dasharray": "1.6 1.2", opacity: 0.7 }));
+        } else if (fx.kind === "elevator") {
+          group.appendChild(svgElCreate("rect", { x: x + 0.8, y: y + 0.8, width: Math.max(0.5, w - 1.6), height: Math.max(0.5, h - 1.6), fill: "none", stroke: style.stroke, "stroke-width": 0.3, "stroke-dasharray": "1 0.8", opacity: 0.75 }));
+        } else if (fx.kind === "entrance") {
+          group.appendChild(svgElCreate("line", { x1: x + w * 0.25, y1: y + h, x2: x + w * 0.75, y2: y + h, stroke: "#B45309", "stroke-width": 0.9 }));
+        }
+      }
+      function renderGhostAndGuides(x, y, w, h, rot, cw, ch, badgeText) {
+        const layer = svgEl.querySelector("#drag-guides");
+        if (!layer) return;
+        layer.replaceChildren();
+        const line = { stroke: "#2563EB", "stroke-width": 0.28, "stroke-dasharray": "1.2 1.2", opacity: 0.65 };
+        const ghost = { x, y, width: w, height: h, rx: 0.8, fill: "rgba(37, 99, 235, 0.12)", stroke: "#2563EB", "stroke-width": 0.65, "stroke-dasharray": "1.6 1.0" };
+        if (rot) ghost.transform = "rotate(" + rot + " " + (x + w / 2) + " " + (y + h / 2) + ")";
+        layer.append(
+          svgElCreate("line", Object.assign({ x1: x, y1: 0, x2: x, y2: ch }, line)),
+          svgElCreate("line", Object.assign({ x1: 0, y1: y, x2: cw, y2: y }, line)),
+          svgElCreate("rect", ghost)
+        );
+        if (badgeText) {
+          const u = clamp(Math.min(cw, ch) / 80, 0.75, 1.5);
+          const pillH = 3.4 * u, pillW = Math.max(10 * u, badgeText.length * 1.15 * u + 2.6 * u);
+          const px = clamp(x, 0.6, Math.max(0.6, cw - pillW - 0.6));
+          const py = y >= pillH + 1.2 ? y - pillH - 0.8 : Math.min(ch - pillH - 0.6, y + h + 0.8);
+          layer.append(
+            svgElCreate("rect", { x: px, y: py, width: pillW, height: pillH, rx: pillH / 2, fill: "#1D4ED8", stroke: "#FFFFFF", "stroke-width": 0.45 * u }),
+            svgElCreate("text", { x: px + pillW / 2, y: py + pillH / 2, "font-size": 1.9 * u, "font-weight": 700, fill: "#FFFFFF", "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none" }, badgeText)
+          );
+        }
+      }
+      function buildItemGroup(kind, item, defW, defH, rx, baseStroke, style, decorate) {
+        const id = kind === "room" ? item.item_id : item.fixture_id;
+        const x = Number(item.x) || 0, y = Number(item.y) || 0;
+        const w = Math.max(1, Number(item.width) || defW), h = Math.max(1, Number(item.height) || defH);
+        const rot = Number(item.rotation) || 0, cx = x + w / 2, cy = y + h / 2, isSel = state.selectedId === id;
+        const g = svgElCreate("g", { class: "draggable", "data-kind": kind, "data-id": id });
+        const sg = svgElCreate("g", rot ? { transform: "rotate(" + rot + " " + cx + " " + cy + ")" } : null);
+        if (isSel) sg.appendChild(svgElCreate("rect", { x, y, width: w, height: h, rx, fill: "none", stroke: "#FFFFFF", "stroke-width": 2.3 }));
+        const rectAttrs = { x, y, width: w, height: h, rx, fill: style.fill, stroke: isSel ? "#1D4ED8" : style.stroke, "stroke-width": isSel ? 1.15 : baseStroke };
+        if (style.dashed && !isSel) rectAttrs["stroke-dasharray"] = "1.4 0.9";
+        sg.appendChild(svgElCreate("rect", rectAttrs));
+        decorate(g, sg, x, y, w, h, cx, cy);
+        if (isSel) {
+          const handleSize = Math.max(2.6, Math.min(4.0, Math.min(w, h) * 0.36));
+          const handle = svgElCreate("rect", {
+            x: x + w - handleSize * 0.7, y: y + h - handleSize * 0.7, width: handleSize, height: handleSize,
+            rx: 0.45, fill: "#1D4ED8", stroke: "#FFFFFF", "stroke-width": 0.45, class: "resize-handle"
+          });
+          bindLeftPointerDown(handle, (ev) => startInteraction(ev, g, kind, item, "resize"));
+          g.appendChild(handle);
+        }
+        bindLeftPointerDown(g, (ev) => startInteraction(ev, g, kind, item, "move"));
+        return g;
+      }
       function renderCanvas() {
-        const floor = state.floorLayout || {};
-        const canvasW = Math.max(10, Number(floor.width) || 120);
-        const canvasH = Math.max(10, Number(floor.height) || 80);
+        const floor = state.floorLayout || {}, [cw, ch] = canvasDims();
         const rawGrid = Math.max(0, Number(floor.grid_size) || 0);
         const rooms = Array.isArray(floor.rooms) ? floor.rooms : [];
         const fixtures = Array.isArray(floor.fixtures) ? floor.fixtures : [];
-
-        titleEl.textContent =
-          "Floor " + (floor.floor_number !== undefined ? floor.floor_number : 1) +
-          " | " + canvasW + " x " + canvasH +
-          (rawGrid > 0 ? " | Grid " + rawGrid : " | Freeform");
-
+        titleEl.textContent = "Floor " + (floor.floor_number !== undefined ? floor.floor_number : 1) +
+          " | " + cw + " x " + ch + (rawGrid > 0 ? " | Grid " + rawGrid : " | Freeform");
         snapCheckbox.disabled = rawGrid <= 0;
         snapLabel.textContent = rawGrid > 0 ? "Snap (" + rawGrid + ")" : "Freeform";
-
-        svgEl.style.aspectRatio = canvasW + " / " + canvasH;
-        svgEl.setAttribute("viewBox", "0 0 " + canvasW + " " + canvasH);
-        while (svgEl.firstChild) {
-          svgEl.removeChild(svgEl.firstChild);
-        }
+        svgEl.style.aspectRatio = cw + " / " + ch;
+        svgEl.setAttribute("viewBox", "0 0 " + cw + " " + ch);
+        svgEl.replaceChildren();
 
         const defs = svgElCreate("defs");
+        const shadow = svgElCreate("filter", { id: "drag-shadow", x: "-20%", y: "-20%", width: "140%", height: "140%" });
+        shadow.appendChild(svgElCreate("feDropShadow", { dx: 0.4, dy: 0.9, stdDeviation: 1.0, "flood-color": "#0F172A", "flood-opacity": 0.28 }));
+        defs.appendChild(shadow);
         if (rawGrid > 0) {
-          const pattern = svgElCreate("pattern", {
-            id: "grid-pattern",
-            width: rawGrid,
-            height: rawGrid,
-            patternUnits: "userSpaceOnUse"
-          });
-          pattern.appendChild(svgElCreate("path", {
-            d: "M " + rawGrid + " 0 L 0 0 0 " + rawGrid,
-            fill: "none",
-            stroke: "#E2E8F0",
-            "stroke-width": 0.28
-          }));
-          defs.appendChild(pattern);
+          const pat = svgElCreate("pattern", { id: "grid-pattern", width: rawGrid, height: rawGrid, patternUnits: "userSpaceOnUse" });
+          pat.appendChild(svgElCreate("path", { d: "M " + rawGrid + " 0 L 0 0 0 " + rawGrid, fill: "none", stroke: "#E2E8F0", "stroke-width": 0.28 }));
+          defs.appendChild(pat);
         }
-        svgEl.appendChild(defs);
-
-        svgEl.appendChild(svgElCreate("rect", {
-          x: 0,
-          y: 0,
-          width: canvasW,
-          height: canvasH,
-          fill: rawGrid > 0 ? "url(#grid-pattern)" : "#FFFFFF"
-        }));
-
         const guideLayer = svgElCreate("g", { id: "drag-guides" });
         const fixtureLayer = svgElCreate("g", { id: "fixture-layer" });
         const roomLayer = svgElCreate("g", { id: "room-layer" });
 
-        fixtures.forEach(function (fixture) {
-          const id = fixture.fixture_id;
-          const x = Number(fixture.x) || 0;
-          const y = Number(fixture.y) || 0;
-          const w = Math.max(1, Number(fixture.width) || 10);
-          const h = Math.max(1, Number(fixture.height) || 4);
-          const rot = Number(fixture.rotation) || 0;
-          const cx = x + w / 2;
-          const cy = y + h / 2;
-          const style = FIXTURE_STYLES[fixture.kind] || FIXTURE_STYLES.corridor;
-          const isSelected = state.selectedId === id;
-
-          const g = svgElCreate("g", {
-            class: "draggable",
-            "data-kind": "fixture",
-            "data-id": id
-          });
-
-          const shapeGroup = svgElCreate("g", {
-            transform: rot ? "rotate(" + rot + " " + cx + " " + cy + ")" : ""
-          });
-          shapeGroup.appendChild(svgElCreate("rect", {
-            x: x,
-            y: y,
-            width: w,
-            height: h,
-            rx: 0.7,
-            fill: style.fill,
-            stroke: isSelected ? "#111827" : style.stroke,
-            "stroke-width": isSelected ? 0.95 : 0.45
+        fixtures.forEach((fx) => {
+          const style = FIXTURES[fx.kind] || FIXTURES.corridor;
+          fixtureLayer.appendChild(buildItemGroup("fixture", fx, 10, 4, 0.7, 0.45, style, (g, sg, x, y, w, h, cx, cy) => {
+            drawFixtureDecoration(sg, fx, style, x, y, w, h);
+            g.append(sg, svgElCreate("text", { x: cx, y: cy, class: "item-label", "font-size": clamp(Math.min(w, h) * 0.42, 1.7, 2.8) }, "[" + style.glyph + "] " + (fx.label || fx.kind)));
           }));
-          drawFixtureDecoration(shapeGroup, fixture, style);
-          g.appendChild(shapeGroup);
-
-          const fontSize = Math.max(1.7, Math.min(2.8, Math.min(w, h) * 0.42));
-          const text = svgElCreate("text", {
-            x: cx,
-            y: cy,
-            class: "item-label",
-            "font-size": fontSize
-          });
-          text.textContent = "[" + style.glyph + "] " + (fixture.label || fixture.kind);
-          g.appendChild(text);
-
-          if (isSelected) {
-            addResizeHandle(g, "fixture", fixture, x, y, w, h);
-          }
-
-          g.addEventListener("pointerdown", function (ev) {
-            if (ev.button !== 0) return;
-            ev.preventDefault();
-            ev.stopPropagation();
-            startInteraction(ev, g, "fixture", fixture, "move");
-          });
-          fixtureLayer.appendChild(g);
         });
-
-        rooms.forEach(function (room) {
-          const id = room.item_id;
-          const x = Number(room.x) || 0;
-          const y = Number(room.y) || 0;
-          const w = Math.max(1, Number(room.width) || 12);
-          const h = Math.max(1, Number(room.height) || 8);
-          const rot = Number(room.rotation) || 0;
-          const cx = x + w / 2;
-          const cy = y + h / 2;
+        rooms.forEach((room) => {
           const style = resolveRoomStyle(room);
-          const isSelected = state.selectedId === id;
-
-          const g = svgElCreate("g", {
-            class: "draggable",
-            "data-kind": "room",
-            "data-id": id
-          });
-
-          const shapeGroup = svgElCreate("g", {
-            transform: rot ? "rotate(" + rot + " " + cx + " " + cy + ")" : ""
-          });
-
-          const rectAttrs = {
-            x: x,
-            y: y,
-            width: w,
-            height: h,
-            rx: 0.9,
-            fill: style.fill,
-            stroke: isSelected ? "#111827" : style.stroke,
-            "stroke-width": isSelected ? 1.05 : 0.55
-          };
-          if (style.dashed && !isSelected) {
-            rectAttrs["stroke-dasharray"] = "1.4 0.9";
-          }
-          shapeGroup.appendChild(svgElCreate("rect", rectAttrs));
-
-          if (room.linked_room_id) {
-            shapeGroup.appendChild(svgElCreate("circle", {
-              cx: x + w - 1.3,
-              cy: y + 1.3,
-              r: 0.65,
-              fill: style.stroke
-            }));
-          }
-          g.appendChild(shapeGroup);
-
-          const titleFont = Math.max(1.8, Math.min(3.1, Math.min(w, h) * 0.28));
-          const subFont = Math.max(1.3, titleFont * 0.72);
-          const titleNode = svgElCreate("text", {
-            x: cx,
-            y: cy - subFont * 0.58,
-            class: "item-label",
-            "font-size": titleFont
-          });
-          titleNode.textContent = room.name || room.item_id;
-          g.appendChild(titleNode);
-
-          const subNode = svgElCreate("text", {
-            x: cx,
-            y: cy + titleFont * 0.58,
-            class: "item-sublabel",
-            "font-size": subFont
-          });
-          subNode.textContent = style.sublabel;
-          g.appendChild(subNode);
-
-          if (isSelected) {
-            addResizeHandle(g, "room", room, x, y, w, h);
-          }
-
-          g.addEventListener("pointerdown", function (ev) {
-            if (ev.button !== 0) return;
-            ev.preventDefault();
-            ev.stopPropagation();
-            startInteraction(ev, g, "room", room, "move");
-          });
-          roomLayer.appendChild(g);
+          roomLayer.appendChild(buildItemGroup("room", room, 12, 8, 0.9, 0.55, style, (g, sg, x, y, w, h, cx, cy) => {
+            if (room.linked_room_id) sg.appendChild(svgElCreate("circle", { cx: x + w - 1.3, cy: y + 1.3, r: 0.65, fill: style.stroke }));
+            const tf = clamp(Math.min(w, h) * 0.28, 1.8, 3.1), sf = Math.max(1.3, tf * 0.72);
+            g.append(
+              sg,
+              svgElCreate("text", { x: cx, y: cy - sf * 0.58, class: "item-label", "font-size": tf }, room.name || room.item_id),
+              svgElCreate("text", { x: cx, y: cy + tf * 0.58, class: "item-sublabel", "font-size": sf }, style.sublabel)
+            );
+          }));
         });
-
-        svgEl.appendChild(fixtureLayer);
-        svgEl.appendChild(roomLayer);
-        svgEl.appendChild(guideLayer);
+        svgEl.append(
+          defs,
+          svgElCreate("rect", { x: 0, y: 0, width: cw, height: ch, fill: rawGrid > 0 ? "url(#grid-pattern)" : "#FFFFFF" }),
+          fixtureLayer, roomLayer, guideLayer
+        );
         sendFrameHeight();
       }
 
+      // Pointer drag-move & corner drag-resize state machine
+      function toggleDragListeners(on) {
+        const fn = on ? "addEventListener" : "removeEventListener";
+        window[fn]("pointermove", onWindowPointerMove, true);
+        window[fn]("pointerup", onWindowPointerUp, true);
+        window[fn]("pointercancel", onWindowPointerCancel, true);
+        window[fn]("blur", onWindowBlur);
+      }
       function startInteraction(ev, groupEl, kind, item, mode) {
-        if (dragSession) {
-          endInteraction(null, true);
-        }
+        if (dragSession) endInteraction(null, true);
         const id = kind === "room" ? item.item_id : item.fixture_id;
         const label = kind === "room" ? (item.name || id) : (item.label || id);
-        const worldPt = clientToSvgPoint(ev.clientX, ev.clientY);
-
-        // Bring dragged element to front within its layer so it never slides beneath neighbors.
-        if (groupEl.parentNode) {
-          groupEl.parentNode.appendChild(groupEl);
-        }
-
+        const pt = clientToSvgPoint(ev.clientX, ev.clientY);
+        const ox = Number(item.x) || 0, oy = Number(item.y) || 0;
+        const ow = Math.max(1, Number(item.width) || 10), oh = Math.max(1, Number(item.height) || 6);
+        if (groupEl.parentNode) groupEl.parentNode.appendChild(groupEl);
         dragSession = {
-          mode: mode,
-          pointerId: ev.pointerId,
-          groupEl: groupEl,
-          kind: kind,
-          id: id,
-          label: label,
-          item: item,
-          origX: Number(item.x) || 0,
-          origY: Number(item.y) || 0,
-          origW: Math.max(1, Number(item.width) || 10),
-          origH: Math.max(1, Number(item.height) || 6),
-          destX: Number(item.x) || 0,
-          destY: Number(item.y) || 0,
-          destW: Math.max(1, Number(item.width) || 10),
-          destH: Math.max(1, Number(item.height) || 6),
-          offsetX: worldPt.x - (Number(item.x) || 0),
-          offsetY: worldPt.y - (Number(item.y) || 0),
-          startWorldX: worldPt.x,
-          startWorldY: worldPt.y,
-          startClientX: ev.clientX,
-          startClientY: ev.clientY,
-          hasMoved: false
+          mode, pointerId: ev.pointerId, groupEl, kind, id, label, item,
+          origX: ox, origY: oy, origW: ow, origH: oh, destX: ox, destY: oy, destW: ow, destH: oh,
+          offsetX: pt.x - ox, offsetY: pt.y - oy, startWorldX: pt.x, startWorldY: pt.y,
+          startClientX: ev.clientX, startClientY: ev.clientY, hasMoved: false
         };
-
-        try {
-          if (svgEl.setPointerCapture) {
-            svgEl.setPointerCapture(ev.pointerId);
-          }
-        } catch (_err) {
-          // window-level listeners remain active even if pointer capture is unavailable
-        }
-
+        try { if (svgEl.setPointerCapture) svgEl.setPointerCapture(ev.pointerId); } catch (_err) {}
         groupEl.classList.add("dragging");
-        if (mode === "resize") {
-          setReadout(
-            "Resizing " + label + " (" + dragSession.origW.toFixed(1) + " x " + dragSession.origH.toFixed(1) + ")",
-            true
-          );
-        } else {
-          setReadout(
-            "Selected " + label + " at (" + dragSession.origX.toFixed(1) + ", " + dragSession.origY.toFixed(1) + ")",
-            true
-          );
-        }
-
-        window.addEventListener("pointermove", onWindowPointerMove, true);
-        window.addEventListener("pointerup", onWindowPointerUp, true);
-        window.addEventListener("pointercancel", onWindowPointerCancel, true);
-        window.addEventListener("blur", onWindowBlur);
+        setReadout(
+          mode === "resize" ? "Resizing " + label + " (" + ow.toFixed(1) + " x " + oh.toFixed(1) + ")"
+                            : "Selected " + label + " at (" + ox.toFixed(1) + ", " + oy.toFixed(1) + ")",
+          true
+        );
+        toggleDragListeners(true);
       }
-
       function onWindowPointerMove(ev) {
         if (!dragSession || ev.pointerId !== dragSession.pointerId) return;
-        const dist = Math.hypot(
-          ev.clientX - dragSession.startClientX,
-          ev.clientY - dragSession.startClientY
-        );
-        if (!dragSession.hasMoved && dist < 5) {
-          return;
-        }
+        if (!dragSession.hasMoved && Math.hypot(ev.clientX - dragSession.startClientX, ev.clientY - dragSession.startClientY) < 5) return;
         dragSession.hasMoved = true;
-
-        const floor = state.floorLayout || {};
-        const canvasW = Math.max(10, Number(floor.width) || 120);
-        const canvasH = Math.max(10, Number(floor.height) || 80);
-        const gridSize = effectiveGridSize();
-        const worldPt = clientToSvgPoint(ev.clientX, ev.clientY);
-
+        const [cw, ch] = canvasDims(), g = effectiveGrid(), pt = clientToSvgPoint(ev.clientX, ev.clientY);
+        const rot = Number(dragSession.item.rotation) || 0, tag = g > 0 ? " [grid " + g + "]" : " [free]";
         if (dragSession.mode === "move") {
-          const smooth = clampRawPosition(
-            worldPt.x - dragSession.offsetX,
-            worldPt.y - dragSession.offsetY,
-            dragSession.origW,
-            dragSession.origH,
-            canvasW,
-            canvasH
-          );
-          const snapped = snapAndClampPosition(
-            smooth.x,
-            smooth.y,
-            dragSession.origW,
-            dragSession.origH,
-            canvasW,
-            canvasH,
-            gridSize
-          );
-
+          const sx = round2(clamp(pt.x - dragSession.offsetX, 0, Math.max(0, cw - dragSession.origW)));
+          const sy = round2(clamp(pt.y - dragSession.offsetY, 0, Math.max(0, ch - dragSession.origH)));
+          const snapped = snapAndClampPos(sx, sy, dragSession.origW, dragSession.origH, cw, ch, g);
           dragSession.destX = snapped.x;
           dragSession.destY = snapped.y;
-
-          const dx = smooth.x - dragSession.origX;
-          const dy = smooth.y - dragSession.origY;
-          dragSession.groupEl.setAttribute("transform", "translate(" + dx + " " + dy + ")");
-          renderGhostAndGuides(
-            snapped.x,
-            snapped.y,
-            dragSession.origW,
-            dragSession.origH,
-            Number(dragSession.item.rotation) || 0,
-            canvasW,
-            canvasH
-          );
-          setReadout(
-            "Moving " + dragSession.label + " -> (" + snapped.x.toFixed(1) + ", " + snapped.y.toFixed(1) + ")" +
-            (gridSize > 0 ? " [grid " + gridSize + "]" : " [free]"),
-            true
-          );
+          dragSession.groupEl.setAttribute("transform", "translate(" + (sx - dragSession.origX) + " " + (sy - dragSession.origY) + ")");
+          const coords = "(" + snapped.x.toFixed(1) + ", " + snapped.y.toFixed(1) + ")";
+          renderGhostAndGuides(snapped.x, snapped.y, dragSession.origW, dragSession.origH, rot, cw, ch, coords);
+          setReadout("Moving " + dragSession.label + " -> " + coords + tag, true);
         } else if (dragSession.mode === "resize") {
-          const rawW = dragSession.origW + (worldPt.x - dragSession.startWorldX);
-          const rawH = dragSession.origH + (worldPt.y - dragSession.startWorldY);
           const sized = snapAndClampSize(
-            rawW,
-            rawH,
-            dragSession.origX,
-            dragSession.origY,
-            canvasW,
-            canvasH,
-            gridSize
+            dragSession.origW + (pt.x - dragSession.startWorldX),
+            dragSession.origH + (pt.y - dragSession.startWorldY),
+            dragSession.origX, dragSession.origY, cw, ch, g
           );
           dragSession.destW = sized.width;
           dragSession.destH = sized.height;
-          renderGhostAndGuides(
-            dragSession.origX,
-            dragSession.origY,
-            sized.width,
-            sized.height,
-            Number(dragSession.item.rotation) || 0,
-            canvasW,
-            canvasH
-          );
-          setReadout(
-            "Resizing " + dragSession.label + " -> " + sized.width.toFixed(1) + " x " + sized.height.toFixed(1) +
-            (gridSize > 0 ? " [grid " + gridSize + "]" : " [free]"),
-            true
-          );
+          const dims = sized.width.toFixed(1) + " x " + sized.height.toFixed(1);
+          renderGhostAndGuides(dragSession.origX, dragSession.origY, sized.width, sized.height, rot, cw, ch, dims);
+          setReadout("Resizing " + dragSession.label + " -> " + dims + tag, true);
         }
       }
-
-      function onWindowPointerUp(ev) {
-        if (!dragSession || ev.pointerId !== dragSession.pointerId) return;
-        endInteraction(ev, false);
-      }
-
-      function onWindowPointerCancel(ev) {
-        if (!dragSession || ev.pointerId !== dragSession.pointerId) return;
-        endInteraction(ev, true);
-      }
-
-      function onWindowBlur() {
-        if (!dragSession) return;
-        endInteraction(null, true);
-      }
-
+      const onWindowPointerUp = (ev) => { if (dragSession && ev.pointerId === dragSession.pointerId) endInteraction(ev, false); };
+      const onWindowPointerCancel = (ev) => { if (dragSession && ev.pointerId === dragSession.pointerId) endInteraction(ev, true); };
+      const onWindowBlur = () => { if (dragSession) endInteraction(null, true); };
       function endInteraction(ev, cancelled) {
         if (!dragSession) return;
-        const session = dragSession;
+        const s = dragSession;
         dragSession = null;
-
-        window.removeEventListener("pointermove", onWindowPointerMove, true);
-        window.removeEventListener("pointerup", onWindowPointerUp, true);
-        window.removeEventListener("pointercancel", onWindowPointerCancel, true);
-        window.removeEventListener("blur", onWindowBlur);
-
-        try {
-          if (ev && svgEl.releasePointerCapture) {
-            svgEl.releasePointerCapture(ev.pointerId);
-          }
-        } catch (_err) {
-          // ignore
-        }
-
-        session.groupEl.classList.remove("dragging");
-        clearGuides();
-
-        const snapFlag = effectiveGridSize() > 0;
-
+        toggleDragListeners(false);
+        try { if (ev && svgEl.releasePointerCapture) svgEl.releasePointerCapture(ev.pointerId); } catch (_err) {}
+        s.groupEl.classList.remove("dragging");
+        const guides = svgEl.querySelector("#drag-guides");
+        if (guides) guides.replaceChildren();
         if (cancelled) {
-          session.groupEl.removeAttribute("transform");
+          s.groupEl.removeAttribute("transform");
           renderCanvas();
-          setReadout("Cancelled edit on " + session.label, false);
+          setReadout("Cancelled edit on " + s.label, false);
           flushPendingRender();
           return;
         }
-
-        state.selectedId = session.id;
-
-        if (
-          session.mode === "move" &&
-          session.hasMoved &&
-          (!approxEq(session.destX, session.origX) || !approxEq(session.destY, session.origY))
-        ) {
-          session.item.x = session.destX;
-          session.item.y = session.destY;
+        const snap = effectiveGrid() > 0;
+        state.selectedId = s.id;
+        const moved = s.mode === "move" && s.hasMoved && (!approxEq(s.destX, s.origX) || !approxEq(s.destY, s.origY));
+        const resized = s.mode === "resize" && s.hasMoved && (!approxEq(s.destW, s.origW) || !approxEq(s.destH, s.origH));
+        if (moved || resized) {
+          const x = moved ? s.destX : s.origX, y = moved ? s.destY : s.origY;
+          const w = resized ? s.destW : s.origW, h = resized ? s.destH : s.origH;
+          Object.assign(s.item, { x, y, width: w, height: h });
           optimisticCommit = {
-            kind: session.kind,
-            id: session.id,
-            origX: session.origX,
-            origY: session.origY,
-            origW: session.origW,
-            origH: session.origH,
-            x: session.destX,
-            y: session.destY,
-            width: session.origW,
-            height: session.origH,
-            expiresAt: Date.now() + 2500
+            kind: s.kind, id: s.id, origX: s.origX, origY: s.origY, origW: s.origW, origH: s.origH,
+            x, y, width: w, height: h, expiresAt: Date.now() + 2500
           };
           renderCanvas();
-          setReadout(
-            "Moved " + session.label + " to (" + session.destX.toFixed(1) + ", " + session.destY.toFixed(1) + ")",
-            false
+          setReadout(moved ? "Moved " + s.label + " to (" + x.toFixed(1) + ", " + y.toFixed(1) + ")"
+                           : "Resized " + s.label + " to " + w.toFixed(1) + " x " + h.toFixed(1), false);
+          emitValue(moved
+            ? { event_id: nextEventId(), action: "move", kind: s.kind, id: s.id, x, y, snap }
+            : { event_id: nextEventId(), action: "resize", kind: s.kind, id: s.id, width: w, height: h, snap }
           );
-          emitComponentValue({
-            event_id: nextEventId(),
-            action: "move",
-            kind: session.kind,
-            id: session.id,
-            x: session.destX,
-            y: session.destY,
-            snap: snapFlag
-          });
-        } else if (
-          session.mode === "resize" &&
-          session.hasMoved &&
-          (!approxEq(session.destW, session.origW) || !approxEq(session.destH, session.origH))
-        ) {
-          session.item.width = session.destW;
-          session.item.height = session.destH;
-          optimisticCommit = {
-            kind: session.kind,
-            id: session.id,
-            origX: session.origX,
-            origY: session.origY,
-            origW: session.origW,
-            origH: session.origH,
-            x: session.origX,
-            y: session.origY,
-            width: session.destW,
-            height: session.destH,
-            expiresAt: Date.now() + 2500
-          };
-          renderCanvas();
-          setReadout(
-            "Resized " + session.label + " to " + session.destW.toFixed(1) + " x " + session.destH.toFixed(1),
-            false
-          );
-          emitComponentValue({
-            event_id: nextEventId(),
-            action: "resize",
-            kind: session.kind,
-            id: session.id,
-            width: session.destW,
-            height: session.destH,
-            snap: snapFlag
-          });
         } else {
-          session.groupEl.removeAttribute("transform");
+          s.groupEl.removeAttribute("transform");
           renderCanvas();
-          setReadout(
-            "Selected " + session.label + " at (" + session.origX.toFixed(1) + ", " + session.origY.toFixed(1) + ")",
-            false
-          );
-          emitComponentValue({
-            event_id: nextEventId(),
-            action: "select",
-            kind: session.kind,
-            id: session.id
-          });
+          setReadout("Selected " + s.label + " at (" + s.origX.toFixed(1) + ", " + s.origY.toFixed(1) + ")", false);
+          emitValue({ event_id: nextEventId(), action: "select", kind: s.kind, id: s.id });
         }
-
         flushPendingRender();
       }
 
+      // Render ingestion, stale-echo guard, and lifecycle hooks
       function applyRenderArgs(args) {
-        const incomingLayout = args.floor_layout ? JSON.parse(JSON.stringify(args.floor_layout)) : state.floorLayout;
-
-        // Guard against Streamlit's intermediate stale-coord echo before st.rerun() finishes.
+        const layout = args.floor_layout ? JSON.parse(JSON.stringify(args.floor_layout)) : state.floorLayout;
         if (optimisticCommit) {
           const opt = optimisticCommit;
-          const match = findItemInLayout(incomingLayout, opt.kind, opt.id);
-          if (!match || Date.now() > opt.expiresAt) {
-            optimisticCommit = null;
-          } else if (
-            approxEq(match.x, opt.x) &&
-            approxEq(match.y, opt.y) &&
-            approxEq(match.width, opt.width) &&
-            approxEq(match.height, opt.height)
-          ) {
-            optimisticCommit = null;
-          } else if (
-            approxEq(match.x, opt.origX) &&
-            approxEq(match.y, opt.origY) &&
-            approxEq(match.width, opt.origW) &&
-            approxEq(match.height, opt.origH)
-          ) {
-            match.x = opt.x;
-            match.y = opt.y;
-            match.width = opt.width;
-            match.height = opt.height;
+          const list = layout && layout[opt.kind === "room" ? "rooms" : "fixtures"];
+          const m = Array.isArray(list) ? list.find((it) => it[opt.kind === "room" ? "item_id" : "fixture_id"] === opt.id) : null;
+          const sameAs = (ox, oy, ow, oh) => m && approxEq(m.x, ox) && approxEq(m.y, oy) && approxEq(m.width, ow) && approxEq(m.height, oh);
+          if (m && Date.now() <= opt.expiresAt && !sameAs(opt.x, opt.y, opt.width, opt.height) && sameAs(opt.origX, opt.origY, opt.origW, opt.origH)) {
+            Object.assign(m, { x: opt.x, y: opt.y, width: opt.width, height: opt.height });
           } else {
             optimisticCommit = null;
           }
         }
-
-        state.floorLayout = incomingLayout;
-        if (optimisticCommit) {
-          state.selectedId = optimisticCommit.id;
-        } else {
-          state.selectedId = args.selected_id !== undefined ? args.selected_id : null;
-        }
+        state.floorLayout = layout;
+        state.selectedId = optimisticCommit ? optimisticCommit.id : (args.selected_id !== undefined ? args.selected_id : null);
         state.previewStatuses = args.preview_statuses || {};
         renderCanvas();
       }
-
       function flushPendingRender() {
         if (pendingRenderArgs && !dragSession) {
           const args = pendingRenderArgs;
@@ -1077,37 +418,20 @@
           applyRenderArgs(args);
         }
       }
-
-      snapCheckbox.addEventListener("change", function () {
+      snapCheckbox.addEventListener("change", () => {
         state.snapEnabled = Boolean(snapCheckbox.checked);
-        setReadout(
-          state.snapEnabled ? "Grid snap enabled" : "Freeform positioning enabled",
-          false
-        );
+        setReadout(state.snapEnabled ? "Grid snap enabled" : "Freeform positioning enabled", false);
       });
-
-      window.addEventListener("message", function (event) {
+      window.addEventListener("message", (event) => {
         const data = event.data;
-        if (!data || data.type !== "streamlit:render") {
-          return;
-        }
+        if (!data || data.type !== "streamlit:render") return;
         const args = data.args || {};
-        if (dragSession) {
-          pendingRenderArgs = args;
-          return;
-        }
+        if (dragSession) { pendingRenderArgs = args; return; }
         applyRenderArgs(args);
       });
-
-      if (typeof ResizeObserver !== "undefined" && wrapperEl) {
-        const ro = new ResizeObserver(function () {
-          sendFrameHeight();
-        });
-        ro.observe(wrapperEl);
-      }
+      if (typeof ResizeObserver !== "undefined" && wrapperEl) new ResizeObserver(sendFrameHeight).observe(wrapperEl);
       window.addEventListener("resize", sendFrameHeight);
-
-      sendComponentReady();
+      postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
       renderCanvas();
     })();
   </script>

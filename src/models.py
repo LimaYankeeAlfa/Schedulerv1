@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import MISSING, dataclass, fields
 import math
-from typing import Any
+from typing import Any, TypeVar
 
 DAYS: tuple[str, ...] = ("Mon", "Tue", "Wed", "Thu", "Fri")
 HOURS: tuple[int, ...] = tuple(range(8, 18))
@@ -11,28 +11,60 @@ MAX_BACK_TO_BACK_DIST: float = 200.0
 MAX_DAILY_UNITS: int = 9
 
 HARD_ERROR_TYPES: tuple[str, ...] = (
-    "student_time_overlap",
-    "instructor_time_overlap",
-    "room_time_overlap",
-    "room_under_capacity",
-    "lab_in_non_lab_room",
-    "missing_prerequisite",
+    "student_time_overlap", "instructor_time_overlap", "room_time_overlap",
+    "room_under_capacity", "lab_in_non_lab_room", "missing_prerequisite",
 )
+SOFT_ERROR_TYPES: tuple[str, ...] = ("long_empty_gap", "far_apart_back_to_back", "excessive_daily_units")
+DISRUPTION_HARD_ERROR_TYPES: tuple[str, ...] = ("inactive_instructor", "dropped_student_enrolled")
 
-SOFT_ERROR_TYPES: tuple[str, ...] = (
-    "long_empty_gap",
-    "far_apart_back_to_back",
-    "excessive_daily_units",
-)
+_SCALARS: dict[str, Any] = {"str": str, "int": int, "float": float, "bool": bool}
+_M = TypeVar("_M", bound="_DictModel")
 
-DISRUPTION_HARD_ERROR_TYPES: tuple[str, ...] = (
-    "inactive_instructor",
-    "dropped_student_enrolled",
-)
+
+def hours_overlap(s1: int, e1: int, s2: int, e2: int) -> bool:
+    return s1 < e2 and s2 < e1
+
+
+def _dump_value(val: Any, type_name: str) -> Any:
+    if type_name in ("int", "float", "bool"):
+        return _SCALARS[type_name](val)
+    if isinstance(val, list):
+        return [v.to_dict() if isinstance(v, _DictModel) else v for v in val]
+    if isinstance(val, dict):
+        return {str(k): int(v) for k, v in val.items()}
+    return val
+
+
+def _load_value(val: Any, type_name: str) -> Any:
+    if type_name in _SCALARS:
+        return _SCALARS[type_name](val)
+    if type_name == "str | None":
+        return None if val is None else str(val)
+    if type_name == "dict[str, int]":
+        return {str(k): int(v) for k, v in val.items()}
+    if type_name.startswith("list[") and type_name.endswith("]"):
+        inner = type_name[5:-1]
+        caster = _SCALARS[inner] if inner in _SCALARS else globals()[inner].from_dict
+        return [caster(v) for v in val]
+    return val
+
+
+class _DictModel:
+    def to_dict(self) -> dict[str, Any]:
+        return {f.name: _dump_value(getattr(self, f.name), f.type) for f in fields(self)}  # type: ignore[arg-type]
+
+    @classmethod
+    def from_dict(cls: type[_M], data: dict[str, Any]) -> _M:
+        def _raw(f: Any) -> Any:
+            if f.name not in data and f.default is not MISSING:
+                return f.default
+            return data.get(f.name) if f.type == "str | None" else data[f.name]
+
+        return cls(**{f.name: _load_value(_raw(f), f.type) for f in fields(cls)})  # type: ignore[arg-type]
 
 
 @dataclass
-class Course:
+class Course(_DictModel):
     course_id: str
     name: str
     units: int
@@ -40,30 +72,9 @@ class Course:
     prereqs: list[str]
     year_level: int
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "course_id": self.course_id,
-            "name": self.name,
-            "units": int(self.units),
-            "requires_lab": bool(self.requires_lab),
-            "prereqs": list(self.prereqs),
-            "year_level": int(self.year_level),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Course:
-        return cls(
-            course_id=str(data["course_id"]),
-            name=str(data["name"]),
-            units=int(data["units"]),
-            requires_lab=bool(data["requires_lab"]),
-            prereqs=[str(p) for p in data["prereqs"]],
-            year_level=int(data["year_level"]),
-        )
-
 
 @dataclass
-class Room:
+class Room(_DictModel):
     room_id: str
     building: str
     x: float
@@ -75,57 +86,17 @@ class Room:
     def distance_to(self, other: Room) -> float:
         return math.hypot(self.x - other.x, self.y - other.y)
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "room_id": self.room_id,
-            "building": self.building,
-            "x": float(self.x),
-            "y": float(self.y),
-            "capacity": int(self.capacity),
-            "is_lab": bool(self.is_lab),
-            "floor": int(self.floor),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Room:
-        return cls(
-            room_id=str(data["room_id"]),
-            building=str(data["building"]),
-            x=float(data["x"]),
-            y=float(data["y"]),
-            capacity=int(data["capacity"]),
-            is_lab=bool(data["is_lab"]),
-            floor=int(data.get("floor", 1)),
-        )
-
 
 @dataclass
-class Instructor:
+class Instructor(_DictModel):
     instructor_id: str
     name: str
     department: str
     is_active: bool = True
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "instructor_id": self.instructor_id,
-            "name": self.name,
-            "department": self.department,
-            "is_active": bool(self.is_active),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Instructor:
-        return cls(
-            instructor_id=str(data["instructor_id"]),
-            name=str(data["name"]),
-            department=str(data["department"]),
-            is_active=bool(data.get("is_active", True)),
-        )
-
 
 @dataclass
-class Student:
+class Student(_DictModel):
     student_id: str
     is_irregular: bool
     year_level: int
@@ -133,31 +104,9 @@ class Student:
     block_id: str | None
     is_dropped: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "student_id": self.student_id,
-            "is_irregular": bool(self.is_irregular),
-            "year_level": int(self.year_level),
-            "completed_courses": list(self.completed_courses),
-            "block_id": self.block_id,
-            "is_dropped": bool(self.is_dropped),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Student:
-        block_id = data.get("block_id")
-        return cls(
-            student_id=str(data["student_id"]),
-            is_irregular=bool(data["is_irregular"]),
-            year_level=int(data["year_level"]),
-            completed_courses=[str(c) for c in data["completed_courses"]],
-            block_id=None if block_id is None else str(block_id),
-            is_dropped=bool(data.get("is_dropped", False)),
-        )
-
 
 @dataclass
-class Section:
+class Section(_DictModel):
     section_id: str
     course_id: str
     instructor_id: str
@@ -168,36 +117,9 @@ class Section:
     student_ids: list[str]
     is_pinned: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "section_id": self.section_id,
-            "course_id": self.course_id,
-            "instructor_id": self.instructor_id,
-            "room_id": self.room_id,
-            "day": self.day,
-            "start_hour": int(self.start_hour),
-            "end_hour": int(self.end_hour),
-            "student_ids": list(self.student_ids),
-            "is_pinned": bool(self.is_pinned),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Section:
-        return cls(
-            section_id=str(data["section_id"]),
-            course_id=str(data["course_id"]),
-            instructor_id=str(data["instructor_id"]),
-            room_id=str(data["room_id"]),
-            day=str(data["day"]),
-            start_hour=int(data["start_hour"]),
-            end_hour=int(data["end_hour"]),
-            student_ids=[str(s) for s in data["student_ids"]],
-            is_pinned=bool(data.get("is_pinned", False)),
-        )
-
 
 @dataclass
-class GroundTruthError:
+class GroundTruthError(_DictModel):
     error_id: str
     severity: str
     category: str
@@ -206,32 +128,9 @@ class GroundTruthError:
     section_ids: list[str]
     details: str
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "error_id": self.error_id,
-            "severity": self.severity,
-            "category": self.category,
-            "semester_id": int(self.semester_id),
-            "entity_id": self.entity_id,
-            "section_ids": list(self.section_ids),
-            "details": self.details,
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> GroundTruthError:
-        return cls(
-            error_id=str(data["error_id"]),
-            severity=str(data["severity"]),
-            category=str(data["category"]),
-            semester_id=int(data["semester_id"]),
-            entity_id=str(data["entity_id"]),
-            section_ids=[str(s) for s in data["section_ids"]],
-            details=str(data["details"]),
-        )
-
 
 @dataclass
-class SemesterSchedule:
+class SemesterSchedule(_DictModel):
     semester_id: int
     courses: list[Course]
     rooms: list[Room]
@@ -240,50 +139,10 @@ class SemesterSchedule:
     sections: list[Section]
     student_outcomes: dict[str, int]
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "semester_id": int(self.semester_id),
-            "courses": [c.to_dict() for c in self.courses],
-            "rooms": [r.to_dict() for r in self.rooms],
-            "instructors": [i.to_dict() for i in self.instructors],
-            "students": [s.to_dict() for s in self.students],
-            "sections": [sec.to_dict() for sec in self.sections],
-            "student_outcomes": {str(k): int(v) for k, v in self.student_outcomes.items()},
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SemesterSchedule:
-        return cls(
-            semester_id=int(data["semester_id"]),
-            courses=[Course.from_dict(c) for c in data["courses"]],
-            rooms=[Room.from_dict(r) for r in data["rooms"]],
-            instructors=[Instructor.from_dict(i) for i in data["instructors"]],
-            students=[Student.from_dict(s) for s in data["students"]],
-            sections=[Section.from_dict(sec) for sec in data["sections"]],
-            student_outcomes={str(k): int(v) for k, v in data["student_outcomes"].items()},
-        )
-
 
 @dataclass
-class DatasetBundle:
+class DatasetBundle(_DictModel):
     seed: int
     clean_semesters: list[SemesterSchedule]
     dirty_semesters: list[SemesterSchedule]
     ground_truth_errors: list[GroundTruthError]
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "seed": int(self.seed),
-            "clean_semesters": [s.to_dict() for s in self.clean_semesters],
-            "dirty_semesters": [s.to_dict() for s in self.dirty_semesters],
-            "ground_truth_errors": [e.to_dict() for e in self.ground_truth_errors],
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> DatasetBundle:
-        return cls(
-            seed=int(data["seed"]),
-            clean_semesters=[SemesterSchedule.from_dict(s) for s in data["clean_semesters"]],
-            dirty_semesters=[SemesterSchedule.from_dict(s) for s in data["dirty_semesters"]],
-            ground_truth_errors=[GroundTruthError.from_dict(e) for e in data["ground_truth_errors"]],
-        )
