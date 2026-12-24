@@ -431,6 +431,14 @@ def test_navy_palette_dark_mode_css_and_plotly_theme_layout() -> None:
     assert dark_layout["xaxis"]["gridcolor"] == "#233B5E"
     assert dark_layout["yaxis"]["gridcolor"] == "#233B5E"
 
+    warm_css = get_admin_css(False, "Warm Paper")
+    assert "#FAF7F2" in warm_css and "#F3EDE2" in warm_css and "#DDD5C7" in warm_css
+    assert plotly_theme_layout(False, "Warm Paper")["paper_bgcolor"] == "#FAF7F2"
+
+    ice_css = get_admin_css(False, "Soft Ice-Navy")
+    assert "#F2F6FB" in ice_css and "#E6EEF8" in ice_css and "#C8D8EC" in ice_css
+    assert plotly_theme_layout(False, "Soft Ice-Navy")["paper_bgcolor"] == "#F2F6FB"
+
 
 def test_floorplan_canvas_accessibility_enhancements() -> None:
     html_path = Path("src") / "components" / "floorplan_canvas" / "index.html"

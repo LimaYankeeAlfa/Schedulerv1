@@ -1174,6 +1174,15 @@ def test_dashboard_dark_mode_toggle_and_chart_sync() -> None:
     at.run()
     assert len(at.exception) == 0
     assert at.session_state["ui_dark_mode"] is False
+    assert at.session_state["ui_light_tint"] == "Pure White"
+
+    # Switch Light Surface Tints (Warm Paper & Soft Ice-Navy) cleanly in Light Mode.
+    at.selectbox(key="ui_light_tint").set_value("Warm Paper").run()
+    assert len(at.exception) == 0
+    assert "#FAF7F2" in "\n".join(m.value for m in at.markdown if "<style>" in m.value)
+    at.selectbox(key="ui_light_tint").set_value("Soft Ice-Navy").run()
+    assert len(at.exception) == 0
+    assert "#F2F6FB" in "\n".join(m.value for m in at.markdown if "<style>" in m.value)
 
     # Enable Midnight Navy Dark Mode and traverse Calendar and Campus Map with 0 exceptions.
     at.toggle(key="ui_dark_mode").set_value(True).run()

@@ -86,6 +86,11 @@
   - *Deliverables:* Replace Red with Navy (`#1B365D` / `#2B5082`) for primary buttons and controls while reserving Red (`#B91C1C` / `#EF4444`) strictly for urgent conflicts and errors; use lighter Navy shades (`#EBF1F8`, `#D6E4F2`, `#3B679E`) for highlights, hover states, and guide cards; add a 1-click **Dark Mode (Midnight Navy)** toggle at the top of the left sidebar (`#0B1526` canvas, `#13233D` cards, `#1D3557` elevated surfaces, `#60A5FA`/`#93C5FD` light-navy highlights, `#F8FAFC` text) that dynamically themes all Streamlit surfaces, all Plotly charts (`plotly_theme_layout`), and the SVG drag-and-drop floor plan canvas (`dark_mode` arg).
   - *Done when:* `scripts\verify.bat` exits with code 0, `AppTest` verifies toggling `ui_dark_mode` on and off with 0 exceptions, `src/` stays `<= 8,371` lines, and headless Streamlit returns HTTP 200.
 
+- [x] **T-022:** Light Mode Surface Tint Options (`src/admin_ux.py`, `src/dashboard.py`)
+  - *Deliverables:* Keep Default Light Navy (`Pure White`) and `Midnight Navy` Dark Mode untouched, and add a conditional **Light Surface Tint** selector (`Pure White` [Default], `Warm Paper` `#FAF7F2` / `#F3EDE2`, `Soft Ice-Navy` `#F2F6FB` / `#E6EEF8`) directly below the sidebar Dark Mode toggle; tint page, sidebar, and Plotly chart backgrounds while keeping elevated cards and the 2D SVG floor plan sheet crisp `#FFFFFF`.
+  - *Done when:* `pytest tests/test_admin_ux.py tests/test_dashboard.py` and `scripts\verify.bat` exit with code 0, and `src/` stays `<= 8,371` lines.
+
+
 
 
 

@@ -119,15 +119,39 @@ input, textarea, [data-baseweb="select"] > div { background: #1D3557 !important;
 </style>"""
 
 
-def get_admin_css(dark_mode: bool = False) -> str:
-    """Return Light Mode CSS, or Light + Midnight Navy Dark Mode override CSS."""
-    return f"{ADMIN_FRIENDLY_CSS}\n{_DARK_MODE_CSS}" if dark_mode else ADMIN_FRIENDLY_CSS
+LIGHT_SURFACE_TINTS: tuple[str, ...] = ("Pure White", "Warm Paper", "Soft Ice-Navy")
+_LIGHT_TINT_SPECS: dict[str, tuple[str, str, str]] = {
+    "Warm Paper": ("#FAF7F2", "#F3EDE2", "#DDD5C7"),
+    "Soft Ice-Navy": ("#F2F6FB", "#E6EEF8", "#C8D8EC"),
+}
 
 
-def plotly_theme_layout(dark_mode: bool = False) -> dict[str, Any]:
-    """Return Plotly update_layout kwargs matching Light or Midnight Navy Dark Mode."""
+def get_admin_css(dark_mode: bool = False, light_tint: str = "Pure White") -> str:
+    """Return Light Mode CSS (with optional surface tint), or Light + Midnight Navy Dark Mode CSS."""
+    if dark_mode:
+        return f"{ADMIN_FRIENDLY_CSS}\n{_DARK_MODE_CSS}"
+    spec = _LIGHT_TINT_SPECS.get(light_tint)
+    if spec is None:
+        return ADMIN_FRIENDLY_CSS
+    page_bg, sidebar_bg, border_col = spec
+    tint_css = (
+        f"<style>\n"
+        f'[data-testid="stAppViewContainer"], [data-testid="stHeader"], body {{ background: {page_bg} !important; }}\n'
+        f'section[data-testid="stSidebar"] {{ background: {sidebar_bg} !important; border-right: 1px solid {border_col} !important; }}\n'
+        f'.slim-status-bar, div[data-testid="stRadio"] > div[role="radiogroup"], .stTabs [data-baseweb="tab-list"] '
+        f"{{ background: {sidebar_bg} !important; border-color: {border_col} !important; }}\n"
+        f'[data-testid="stMetric"] {{ background: #FFFFFF !important; border-color: {border_col} !important; }}\n'
+        f"</style>"
+    )
+    return f"{ADMIN_FRIENDLY_CSS}\n{tint_css}"
+
+
+def plotly_theme_layout(dark_mode: bool = False, light_tint: str = "Pure White") -> dict[str, Any]:
+    """Return Plotly update_layout kwargs matching Light (with optional tint) or Midnight Navy Dark Mode."""
     if not dark_mode:
-        return {"paper_bgcolor": "#FFFFFF", "plot_bgcolor": "#FFFFFF", "font": {"color": "#0F172A"}}
+        spec = _LIGHT_TINT_SPECS.get(light_tint)
+        bg = spec[0] if spec else "#FFFFFF"
+        return {"paper_bgcolor": bg, "plot_bgcolor": bg, "font": {"color": "#0F172A"}}
     return {
         "paper_bgcolor": "#13233D", "plot_bgcolor": "#0B1526", "font": {"color": "#F8FAFC"},
         "legend": {"bgcolor": "rgba(19, 35, 61, 0.94)", "bordercolor": "#334E73", "font": {"color": "#F8FAFC"}},

@@ -312,8 +312,10 @@ def _tab_guide(message: str) -> None:
     st.markdown(f"<div class='tab-guide-box'>{html.escape(message)}</div>", unsafe_allow_html=True)
 
 def _chart(fig: go.Figure, key: str | None = None) -> None:
-    if bool(st.session_state.get("ui_dark_mode", False)):
-        fig.update_layout(**ux.plotly_theme_layout(dark_mode=True))
+    dark = bool(st.session_state.get("ui_dark_mode", False))
+    tint = str(st.session_state.get("ui_light_tint", "Pure White"))
+    if dark or tint != "Pure White":
+        fig.update_layout(**ux.plotly_theme_layout(dark_mode=dark, light_tint=tint))
     st.plotly_chart(fig, width="stretch", theme=None, **({"key": key} if key else {}))
 
 def _metric_row(items: list[tuple[str, Any]]) -> None:
@@ -1702,7 +1704,12 @@ def main() -> None:
 
     with st.sidebar:
         dark_mode = st.toggle("Dark Mode (Midnight Navy)", value=False, key="ui_dark_mode")
-        st.markdown(ux.get_admin_css(dark_mode), unsafe_allow_html=True)
+        light_tint = (
+            "Pure White"
+            if dark_mode
+            else str(st.selectbox("Light Surface Tint", list(ux.LIGHT_SURFACE_TINTS), index=0, key="ui_light_tint"))
+        )
+        st.markdown(ux.get_admin_css(dark_mode, light_tint), unsafe_allow_html=True)
         st.header("Schedule Controls")
         top_sb = st.container()
         adv_exp = st.expander("Advanced / IT Settings", expanded=False)
