@@ -880,6 +880,107 @@ def _on_clear_floorplan_focus() -> None:
     st.session_state.pop("floorplan_focus_target", None)
     st.session_state.pop("fp_applied_focus_target", None)
 
+def process_schedule_grid_event(
+    event: dict[str, Any] | None,
+    last_event_id: str | None,
+) -> tuple[str | None, str | None]:
+    """Deduplicate a schedule-grid card click event, returning (occurrence_id, new_last_event_id)."""
+    if not isinstance(event, dict):
+        return None, last_event_id
+    eid = event.get("event_id")
+    occ_id = event.get("occurrence_id")
+    if not isinstance(eid, str) or not eid or eid == last_event_id:
+        return None, last_event_id
+    return (occ_id if isinstance(occ_id, str) and occ_id else None), eid
+
+
+def _render_occurrence_detail_body(
+    occ: calv.CalendarOccurrence,
+    wb_state: WorkbenchState,
+    *,
+    key_prefix: str,
+    locate_btn_key: str,
+) -> None:
+    schedule = wb_state.working_schedule
+    maps = _schedule_maps(schedule)
+    det = calv.inspect_calendar_occurrence(schedule, occ)
+    if det["is_special_event"]:
+        st.info(f"**{det['status_label']}** — {det['title']} ({det['occurrence_date'].isoformat()}, {det['time_slot']})\n\n{det['special_event_note']}")
+        return
+    ic1, ic2, ic3 = st.columns(3)
+    ic1.markdown(f"**Course:** {det['course_id']} — {det['course_name']}{' [Lab]' if det['requires_lab'] else ''}\n\n**Class ID:** `{det['section_id']}`{' (Locked)' if det['is_pinned'] else ''}\n\n**Time:** {det['occurrence_date'].isoformat()} · {ux.format_time_range_12h(occ.start_hour, occ.end_hour)}")
+    ic2.markdown(f"**Teacher:** {det['instructor_name']} ({'Active' if det['instructor_active'] else 'LAID OFF / Inactive'})\n\n**Room:** `{det['room_id']}` ({det['building']}, Floor {det['floor']}, {'Lab' if det['room_is_lab'] else 'Classroom'})\n\n**Status:** {det['status_label']}")
+    ic3.markdown(f"**Students Enrolled:** {det['enrolled_count']} of {det['capacity']} seats (Irregular: {det['irregular_student_count']}, Dropped: {det['dropped_student_count']})")
+    if det["special_event_note"]:
+        ic3.warning(f"Holiday / Special Event: {det['special_event_note']}")
+    if det["conflicts"]:
+        ic3.error(f"Urgent Conflicts ({len(det['conflicts'])}): {'; '.join(c['details'] for c in det['conflicts'])}")
+    else:
+        ic3.success("No urgent conflicts on this class.")
+    target = calv.build_floorplan_link_target(occ)
+    if target is not None:
+        if st.button("Locate on Campus Map", key=locate_btn_key, type="primary"):
+            _on_locate_floorplan(target)
+            _request_nav("Campus Map", "View Live Schedule")
+            st.rerun()
+    sec_obj = maps.sections.get(det["section_id"])
+    if sec_obj is not None:
+        with st.expander(f"Quick Edit Class — {sec_obj.course_id} ({sec_obj.section_id})", expanded=False):
+            _render_section_edit_form(wb_state, maps, sec_obj, form_key=f"{key_prefix}_quick_modify_form_{sec_obj.section_id}", submit_label="Save Quick Edit", include_duration=False, note_prefix="Quick-edited")
+        _render_quick_replacement_finder(wb_state, sec_obj.section_id, key_prefix=key_prefix)
+
+
+@st.dialog("Class Schedule Details", width="large")
+def _show_class_popup(occ: calv.CalendarOccurrence, wb_state: WorkbenchState) -> None:
+    _render_occurrence_detail_body(occ, wb_state, key_prefix="cal_dlg", locate_btn_key="cal_dlg_locate_btn")
+
+
+@st.dialog("Day Schedule", width="large")
+def _show_day_schedule_popup(
+    chosen_date: date,
+    day_occs: list[calv.CalendarOccurrence],
+    wb_state: WorkbenchState,
+    cal_state: calv.CalendarFilterState,
+) -> None:
+    st.markdown(f"### {chosen_date.strftime('%A, %B %d, %Y')}")
+    if not day_occs:
+        st.info("No classes or special events scheduled on this day with the current filters.")
+        return
+    st.markdown(
+        calv.build_schedule_grid_html(
+            day_occs,
+            view_mode="Daily",
+            selected_date=chosen_date,
+            now=datetime.now(),
+            dark_mode=bool(st.session_state.get("ui_dark_mode", False)),
+            light_tint=str(st.session_state.get("ui_light_tint", "Pure White")),
+        ),
+        unsafe_allow_html=True,
+    )
+    ordered_day = sorted(day_occs, key=lambda o: (o.section_id is None, o.start_hour, o.end_hour, o.occurrence_id))
+    day_map = {o.occurrence_id: o for o in ordered_day}
+    sel_day_occ = day_map[st.selectbox(
+        "Inspect or Edit a Class on This Day",
+        options=list(day_map),
+        key=f"cal_day_dlg_pick_{chosen_date.isoformat()}",
+        format_func=lambda oid: f"{ux.format_time_range_12h(day_map[oid].start_hour, day_map[oid].end_hour)} | {day_map[oid].title}{f' in Room {day_map[oid].room_id}' if day_map[oid].room_id else ''}",
+    )]
+    _render_occurrence_detail_body(
+        sel_day_occ,
+        wb_state,
+        key_prefix=f"cal_daydlg_{chosen_date.isoformat()}",
+        locate_btn_key=f"cal_daydlg_locate_{chosen_date.isoformat()}",
+    )
+    if st.button("Switch Calendar to Full Daily View", key=f"cal_daydlg_open_daily_{chosen_date.isoformat()}"):
+        st.session_state["calendar_filter_state"] = calv.CalendarFilterState(
+            view_mode="Daily", selected_date=chosen_date,
+            instructor_ids=list(cal_state.instructor_ids), student_ids=list(cal_state.student_ids),
+            section_ids=list(cal_state.section_ids), course_ids=list(cal_state.course_ids),
+            room_ids=list(cal_state.room_ids), buildings=list(cal_state.buildings),
+        )
+        st.rerun()
+
+
 def _render_calendar_tab(wb_state: WorkbenchState) -> None:
     schedule = wb_state.working_schedule
     _tab_guide("View classes by Day, Week, or Month. Filter by teacher, student, class, course, room, or building, and locate any class on the 2D Floor Plan.")
@@ -947,46 +1048,63 @@ def _render_calendar_tab(wb_state: WorkbenchState) -> None:
     with st.expander("Daily Summary Table", expanded=False):
         st.dataframe(summary["daily_breakdown"], width="stretch", hide_index=True)
 
-    fig_fn = {"Daily": calv.build_daily_calendar_figure, "Weekly": calv.build_weekly_calendar_figure, "Monthly": calv.build_monthly_calendar_figure}.get(cal_state.view_mode, calv.build_weekly_calendar_figure)
-    _chart(fig_fn(occurrences, selected_date=cal_state.selected_date, now=datetime.now()))
+    ordered = sorted(occurrences, key=lambda o: (o.section_id is None, o.occurrence_date, o.start_hour, o.occurrence_id))
+    occ_map: dict[str, calv.CalendarOccurrence] = {o.occurrence_id: o for o in ordered}
+    if occ_map:
+        _ensure_option("cal_selected_occ_id", list(occ_map))
 
-    st.divider()
-    st.markdown("#### Class Inspector & Quick Actions")
+    popup_occ: calv.CalendarOccurrence | None = None
+    popup_day: date | None = None
+    st.caption(
+        "Click any day to pop up that day's full schedule, or click a class pill for details."
+        if cal_state.view_mode == "Monthly"
+        else "Click any class card on the schedule below to open its popup with details, quick swap, edit, and Campus Map locator."
+    )
+    grid_evt = calv.render_schedule_grid(
+        occurrences,
+        view_mode=cal_state.view_mode,
+        selected_date=cal_state.selected_date,
+        now=datetime.now(),
+        dark_mode=bool(st.session_state.get("ui_dark_mode", False)),
+        light_tint=str(st.session_state.get("ui_light_tint", "Pure White")),
+        selected_occurrence_id=st.session_state.get("cal_selected_occ_id"),
+        key=f"cal_grid_{cal_state.view_mode}",
+    )
+    if isinstance(grid_evt, dict) and grid_evt.get("action") == "select_day":
+        day_eid = grid_evt.get("event_id")
+        jump_str = grid_evt.get("date")
+        if isinstance(day_eid, str) and day_eid and day_eid != st.session_state.get("cal_last_grid_event_id") and isinstance(jump_str, str):
+            st.session_state["cal_last_grid_event_id"] = day_eid
+            try:
+                popup_day = date.fromisoformat(jump_str)
+            except ValueError:
+                pass
+    else:
+        clicked_id, new_last_gid = process_schedule_grid_event(grid_evt, st.session_state.get("cal_last_grid_event_id"))
+        if new_last_gid != st.session_state.get("cal_last_grid_event_id"):
+            st.session_state["cal_last_grid_event_id"] = new_last_gid
+        if clicked_id and clicked_id in occ_map:
+            st.session_state["cal_selected_occ_id"] = clicked_id
+            popup_occ = occ_map[clicked_id]
+
     if not occurrences:
         st.info("No visible classes or special events in this period with the active filters.")
     else:
-        ordered = sorted(occurrences, key=lambda o: (o.section_id is None, o.occurrence_date, o.start_hour, o.occurrence_id))
-        occ_map: dict[str, calv.CalendarOccurrence] = {o.occurrence_id: o for o in ordered}
-        _ensure_option("cal_selected_occ_id", list(occ_map))
-        sel_occ = occ_map[st.selectbox(
-            "Choose a Class or Event to Inspect", options=list(occ_map), key="cal_selected_occ_id",
-            format_func=lambda oid: f"{occ_map[oid].occurrence_date.isoformat()} ({occ_map[oid].day}) {ux.format_time_range_12h(occ_map[oid].start_hour, occ_map[oid].end_hour)} | {occ_map[oid].title}{f' in Room {occ_map[oid].room_id}' if occ_map[oid].room_id else ''}",
-        )]
-        det = calv.inspect_calendar_occurrence(schedule, sel_occ)
-        if det["is_special_event"]:
-            st.info(f"**{det['status_label']}** — {det['title']} ({det['occurrence_date'].isoformat()}, {det['time_slot']})\n\n{det['special_event_note']}")
-        else:
-            ic1, ic2, ic3 = st.columns(3)
-            ic1.markdown(f"**Course:** {det['course_id']} — {det['course_name']}{' [Lab]' if det['requires_lab'] else ''}\n\n**Class ID:** `{det['section_id']}`{' (Locked)' if det['is_pinned'] else ''}\n\n**Time:** {det['occurrence_date'].isoformat()} · {ux.format_time_range_12h(sel_occ.start_hour, sel_occ.end_hour)}")
-            ic2.markdown(f"**Teacher:** {det['instructor_name']} ({'Active' if det['instructor_active'] else 'LAID OFF / Inactive'})\n\n**Room:** `{det['room_id']}` ({det['building']}, Floor {det['floor']}, {'Lab' if det['room_is_lab'] else 'Classroom'})\n\n**Status:** {det['status_label']}")
-            ic3.markdown(f"**Students Enrolled:** {det['enrolled_count']} of {det['capacity']} seats (Irregular: {det['irregular_student_count']}, Dropped: {det['dropped_student_count']})")
-            if det["special_event_note"]:
-                ic3.warning(f"Holiday / Special Event: {det['special_event_note']}")
-            if det["conflicts"]:
-                ic3.error(f"Urgent Conflicts ({len(det['conflicts'])}): {'; '.join(c['details'] for c in det['conflicts'])}")
-            else:
-                ic3.success("No urgent conflicts on this class.")
-            target = calv.build_floorplan_link_target(sel_occ)
-            if target is not None:
-                if st.button("Locate on Campus Map", key="cal_locate_floorplan_btn", type="primary"):
-                    _on_locate_floorplan(target)
-                    _request_nav("Campus Map", "View Live Schedule")
-                    st.rerun()
-            sec_obj = maps.sections.get(det["section_id"])
-            if sec_obj is not None:
-                with st.expander(f"Quick Edit Class — {sec_obj.course_id} ({sec_obj.section_id})", expanded=False):
-                    _render_section_edit_form(wb_state, maps, sec_obj, form_key=f"cal_quick_modify_form_{sec_obj.section_id}", submit_label="Save Quick Edit", include_duration=False, note_prefix="Quick-edited")
-                _render_quick_replacement_finder(wb_state, sec_obj.section_id, key_prefix="cal")
+        with st.expander("Or Select a Class from a List", expanded=False):
+            lc1, lc2 = st.columns([4, 1])
+            sel_occ = occ_map[lc1.selectbox(
+                "Choose a Class or Event to Inspect", options=list(occ_map), key="cal_selected_occ_id",
+                format_func=lambda oid: f"{occ_map[oid].occurrence_date.isoformat()} ({occ_map[oid].day}) {ux.format_time_range_12h(occ_map[oid].start_hour, occ_map[oid].end_hour)} | {occ_map[oid].title}{f' in Room {occ_map[oid].room_id}' if occ_map[oid].room_id else ''}",
+            )]
+            if lc2.button("Open Class Popup", key="cal_open_popup_btn", width="stretch"):
+                popup_occ = sel_occ
+            _render_occurrence_detail_body(sel_occ, wb_state, key_prefix="cal", locate_btn_key="cal_locate_floorplan_btn")
+
+    if popup_day is not None:
+        day_list = [o for o in occurrences if o.occurrence_date == popup_day]
+        _show_day_schedule_popup(popup_day, day_list, wb_state, cal_state)
+    elif popup_occ is not None:
+        _show_class_popup(popup_occ, wb_state)
 
     located = st.session_state.get("floorplan_focus_target")
     if located is not None:

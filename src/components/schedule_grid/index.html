@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+    #root { width: 100%; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+    (function () {
+      "use strict";
+      const rootEl = document.getElementById("root");
+      let seq = 0;
+      let lastH = 0;
+
+      function post(type, payload) {
+        window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, payload || {}), "*");
+      }
+
+      function syncHeight() {
+        const h = Math.max(240, Math.ceil(rootEl.getBoundingClientRect().height) + 12);
+        if (Math.abs(h - lastH) >= 2) {
+          lastH = h;
+          post("streamlit:setFrameHeight", { height: h });
+        }
+      }
+
+      rootEl.addEventListener("click", function (ev) {
+        const card = ev.target && ev.target.closest ? ev.target.closest(".sg-card[data-occ-id]") : null;
+        if (card) {
+          const occId = card.getAttribute("data-occ-id");
+          if (!occId) return;
+          rootEl.querySelectorAll(".sg-card.sg-selected").forEach(function (el) { el.classList.remove("sg-selected"); });
+          card.classList.add("sg-selected");
+          seq += 1;
+          post("streamlit:setComponentValue", {
+            value: { event_id: "sg-" + Date.now() + "-" + seq, action: "select_occ", occurrence_id: occId },
+            dataType: "json"
+          });
+          return;
+        }
+        const dayBtn = ev.target && ev.target.closest ? ev.target.closest("[data-jump-date]") : null;
+        if (dayBtn) {
+          const dt = dayBtn.getAttribute("data-jump-date");
+          if (!dt) return;
+          seq += 1;
+          post("streamlit:setComponentValue", {
+            value: { event_id: "sg-" + Date.now() + "-" + seq, action: "select_day", date: dt },
+            dataType: "json"
+          });
+        }
+      });
+
+      window.addEventListener("message", function (ev) {
+        const msg = ev.data;
+        if (!msg || msg.type !== "streamlit:render") return;
+        const args = msg.args || {};
+        rootEl.innerHTML = args.grid_html || "";
+        requestAnimationFrame(syncHeight);
+      });
+
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(syncHeight).observe(rootEl);
+      }
+      window.addEventListener("resize", syncHeight);
+      post("streamlit:componentReady", { apiVersion: 1 });
+    })();
+  </script>
+</body>
+</html>

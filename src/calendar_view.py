@@ -3,6 +3,7 @@ from __future__ import annotations
 import calendar
 from dataclasses import asdict as _asdict, dataclass, field, replace as _replace
 from datetime import date, datetime, timedelta
+import html as _html
 import json
 from pathlib import Path
 from typing import Any
@@ -20,12 +21,12 @@ DAY_NAME_BY_WEEKDAY: dict[int, str] = {idx: name for idx, name in enumerate(WEEK
 UNSTAFFED_ERROR_CATEGORY: str = "inactive_instructor"
 CALENDAR_STATUS_PRIORITY: tuple[str, ...] = ("conflict", "unstaffed", "examination", "cancelled", "holiday", "scheduled")
 CALENDAR_STATUS_STYLES: dict[str, dict[str, str]] = {
-    "scheduled": {"color": "#1565C0", "fill": "#E3F2FD", "label": "Scheduled", "symbol": "square", "badge": "●"},
-    "conflict": {"color": "#C62828", "fill": "#FFEBEE", "label": "Conflict", "symbol": "x", "badge": "✖"},
-    "unstaffed": {"color": "#EF6C00", "fill": "#FFF3E0", "label": "Unstaffed", "symbol": "triangle-up", "badge": "▲"},
-    "cancelled": {"color": "#546E7A", "fill": "#ECEFF1", "label": "Cancelled", "symbol": "circle-x", "badge": "⊘"},
-    "examination": {"color": "#6A1B9A", "fill": "#F3E5F5", "label": "Examination", "symbol": "diamond", "badge": "◆"},
-    "holiday": {"color": "#2E7D32", "fill": "#E8F5E9", "label": "Holiday", "symbol": "star", "badge": "★"},
+    "scheduled": {"color": "#1B365D", "fill": "#D6E2EE", "label": "Scheduled", "symbol": "square", "badge": "●"},
+    "conflict": {"color": "#B91C1C", "fill": "#F3D8DA", "label": "Conflict", "symbol": "x", "badge": "✖"},
+    "unstaffed": {"color": "#B45309", "fill": "#EFE2D5", "label": "Unstaffed", "symbol": "triangle-up", "badge": "▲"},
+    "cancelled": {"color": "#475569", "fill": "#E5E8EE", "label": "Cancelled", "symbol": "circle-x", "badge": "⊘"},
+    "examination": {"color": "#5B3E8C", "fill": "#E3DCEB", "label": "Examination", "symbol": "diamond", "badge": "◆"},
+    "holiday": {"color": "#1F6E5C", "fill": "#D2E4DF", "label": "Holiday", "symbol": "star", "badge": "★"},
 }
 DEFAULT_CALENDAR_EVENTS_PATH: Path = Path("data") / "calendar_events.json"
 OCCURRENCE_COLUMNS: list[str] = [
@@ -747,3 +748,382 @@ def build_monthly_calendar_figure(
         yaxis=dict(range=[num_weeks - 0.48, -0.52], tickvals=list(range(num_weeks)), ticktext=[f"W{idx + 1}" for idx in range(num_weeks)], showgrid=False, zeroline=False),
         legend_y=-0.08, margin=dict(l=45, r=20, t=80, b=80), height=560,
     )
+
+
+_NAVY_SCHEDULED_LIGHT: tuple[tuple[str, str, str, str], ...] = (
+    ("#D6E2EE", "#A3BCD4", "#102A4C", "#385478"),  # Powder Navy
+    ("#DFE5F0", "#B2BFD4", "#182D4F", "#42587B"),  # Soft Slate-Navy
+    ("#D8E8EC", "#A2C2CA", "#123A43", "#355E68"),  # Muted Ice-Navy
+)
+_NAVY_SCHEDULED_DARK: tuple[tuple[str, str, str, str], ...] = (
+    ("#18304D", "#3B679E", "#F8FAFC", "#CBD5E1"),
+    ("#1E3354", "#4A7AB5", "#F8FAFC", "#CBD5E1"),
+    ("#163544", "#3B7A8C", "#F8FAFC", "#CBD5E1"),
+)
+_GRID_CARD_LIGHT: dict[str, tuple[str, str, str, str]] = {
+    "conflict": ("#F3D8DA", "#D48B90", "#7F1D1D", "#991B1B"),
+    "unstaffed": ("#EFE2D5", "#D2B396", "#5C3B1E", "#7C532E"),
+    "examination": ("#E3DCEB", "#B9ABC8", "#2D234A", "#524475"),
+    "holiday": ("#D2E4DF", "#9ABCB2", "#153E35", "#2F6357"),
+    "cancelled": ("#E5E8EE", "#B8C0CC", "#475569", "#64748B"),
+}
+_GRID_CARD_DARK: dict[str, tuple[str, str, str, str]] = {
+    "conflict": ("#3B1D22", "#B91C1C", "#FECACA", "#FCA5A5"),
+    "unstaffed": ("#3A2C1D", "#B45309", "#FDE68A", "#FCD34D"),
+    "examination": ("#2B2340", "#7C5CBF", "#EDE9FE", "#DDD6FE"),
+    "holiday": ("#173632", "#2F8570", "#CCFBF1", "#99F6E4"),
+    "cancelled": ("#1F2937", "#4B5563", "#CBD5E1", "#94A3B8"),
+}
+
+
+def _fmt_12h_short(hour: int) -> str:
+    h = int(hour) % 24
+    return f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}"
+
+
+def _card_palette(occ: CalendarOccurrence, dark_mode: bool) -> tuple[str, str, str, str]:
+    if occ.status == "scheduled":
+        variants = _NAVY_SCHEDULED_DARK if dark_mode else _NAVY_SCHEDULED_LIGHT
+        key = occ.course_id or occ.title or occ.occurrence_id
+        return variants[sum(ord(ch) for ch in key) % len(variants)]
+    table = _GRID_CARD_DARK if dark_mode else _GRID_CARD_LIGHT
+    return table.get(occ.status, (_NAVY_SCHEDULED_DARK if dark_mode else _NAVY_SCHEDULED_LIGHT)[0])
+
+
+def _grid_theme_tokens(dark_mode: bool, light_tint: str) -> tuple[str, str, str, str, str, str, str, str, str]:
+    if dark_mode:
+        return (
+            "linear-gradient(135deg, #163047 0%, #1B365D 55%, #1E3454 100%)",
+            "#0B1526", "#13233D", "#1E3454", "#93C5FD", "#CBD5E1", "#94A3B8",
+            "rgba(96, 165, 250, 0.08)", "0 10px 26px rgba(0, 0, 0, 0.42)",
+        )
+    if light_tint == "Warm Paper":
+        frame_bg, card_bg, hdr_bg, line_col = "linear-gradient(135deg, #E2DDD2 0%, #DCE2EC 55%, #E4DED4 100%)", "#FAF7F2", "#F3EDE2", "#E5DDD0"
+    elif light_tint == "Soft Ice-Navy":
+        frame_bg, card_bg, hdr_bg, line_col = "linear-gradient(135deg, #CFE4E0 0%, #CFDCEF 55%, #D8E0F0 100%)", "#F5F8FC", "#EAF0F8", "#D7E1EE"
+    else:
+        frame_bg, card_bg, hdr_bg, line_col = "linear-gradient(135deg, #D2E6E2 0%, #D5E0F0 50%, #DCE2F0 100%)", "#FFFFFF", "#F6F9FC", "#E5EAF1"
+    return frame_bg, card_bg, hdr_bg, line_col, "#1B365D", "#334E73", "#64748B", "rgba(27, 54, 93, 0.045)", "0 8px 24px rgba(15, 37, 68, 0.09)"
+
+
+def _build_monthly_grid_html(
+    occurrences: list[CalendarOccurrence],
+    *,
+    target: date,
+    current_dt: datetime,
+    dark_mode: bool,
+    light_tint: str,
+    selected_occurrence_id: str | None,
+) -> str:
+    m_start, m_end = get_view_date_range("Monthly", target)
+    by_date: dict[date, list[CalendarOccurrence]] = {}
+    for occ in occurrences:
+        if m_start <= occ.occurrence_date <= m_end:
+            by_date.setdefault(occ.occurrence_date, []).append(occ)
+    for items in by_date.values():
+        items.sort(key=lambda o: (o.section_id is None, o.start_hour, o.end_hour, o.occurrence_id))
+
+    cal_weeks = calendar.Calendar(firstweekday=0).monthdatescalendar(target.year, target.month)
+    frame_bg, card_bg, hdr_bg, line_col, hdr_txt, time_txt, sub_txt, today_bg, shadow = _grid_theme_tokens(dark_mode, light_tint)
+    outside_bg = "#0F1D33" if dark_mode else ("#F4EFE6" if light_tint == "Warm Paper" else "#F8FAFC")
+    sel_ring = "#93C5FD" if dark_mode else "#1B365D"
+
+    hdr_cells = "".join(f"<div class='sg-m-hdr'>{d.upper()}</div>" for d in WEEK_DAYS)
+    seen_statuses: set[str] = set()
+    cells_html: list[str] = []
+    max_pills = 3
+
+    for week in cal_weeks:
+        for cell_date in week:
+            in_month = cell_date.month == target.month
+            is_today = cell_date == current_dt.date()
+            is_sel_day = cell_date == target and in_month
+            day_occs = by_date.get(cell_date, []) if in_month else []
+
+            pills: list[str] = []
+            for occ in day_occs[:max_pills]:
+                seen_statuses.add(occ.status)
+                fill, border, title_col, sub_col = _card_palette(occ, dark_mode)
+                occ_attr = _html.escape(occ.occurrence_id, quote=True)
+                sel_cls = " sg-selected" if occ.occurrence_id == selected_occurrence_id else ""
+                hover_tip = _html.escape(occ.details, quote=True)
+                label = _html.escape(f"{_fmt_12h_short(occ.start_hour)} {occ.course_id}" if occ.section_id else occ.title)
+                strike = "text-decoration:line-through;opacity:0.85;" if occ.status == "cancelled" else ""
+                dashed = "border-style:dashed;" if occ.section_id is None else ""
+                pills.append(
+                    f"<div class='sg-card sg-m-pill{sel_cls}' data-occ-id='{occ_attr}' title='{hover_tip}' "
+                    f"style='background:{fill};border:1px solid {border};color:{title_col};{dashed}{strike}'>{label}</div>"
+                )
+            overflow = len(day_occs) - max_pills
+            if overflow > 0:
+                pills.append(
+                    f"<div class='sg-m-more' data-jump-date='{cell_date.isoformat()}' title='Open full daily schedule for {cell_date.isoformat()}'>+{overflow} more</div>"
+                )
+
+            bg_style = f"background:{outside_bg};opacity:0.55;" if not in_month else (f"background:{today_bg};" if is_today else "")
+            sel_style = f"box-shadow:inset 0 0 0 2px {sel_ring};" if is_sel_day else ""
+            today_pill = " <span class='sg-today-pill'>Today</span>" if is_today else ""
+            jump_attr = f" data-jump-date='{cell_date.isoformat()}'" if in_month else ""
+            cells_html.append(
+                f"<div class='sg-m-cell'{jump_attr} style='{bg_style}{sel_style}' title='Click to view schedule for {cell_date.isoformat()}'>"
+                f"<div class='sg-m-day-top'>"
+                f"<span class='sg-m-day-num'>{cell_date.day}</span>{today_pill}</div>"
+                f"<div class='sg-m-pills'>{''.join(pills)}</div></div>"
+            )
+
+    legend_statuses = [s for s in ("scheduled", "conflict", "unstaffed", "examination", "holiday", "cancelled") if s in seen_statuses] or ["scheduled"]
+    legend_items: list[str] = []
+    for st_key in legend_statuses:
+        dummy = CalendarOccurrence(
+            occurrence_id="", occurrence_date=target, day="Mon", start_hour=8, end_hour=9,
+            status=st_key, symbol="", color="", title="", section_id="X", course_id="CS101",
+            course_name="", instructor_id="", instructor_name="", instructor_active=True,
+            room_id="", building="", floor=1, enrolled_count=0, capacity=0, is_pinned=False,
+            conflict_categories=[], special_event_title=None, details="",
+        )
+        fill, border, _, _ = _card_palette(dummy, dark_mode)
+        lbl = CALENDAR_STATUS_STYLES[st_key]["label"]
+        legend_items.append(
+            f"<span class='sg-leg-item'><span class='sg-leg-swatch' style='background:{fill};border-color:{border};'></span>{lbl}</span>"
+        )
+
+    month_title = _html.escape(target.strftime("%B %Y"))
+    return f"""<style>
+.sg-frame {{ background:{frame_bg}; padding:10px; border-radius:18px; box-shadow:{shadow}; margin:6px 0 14px; }}
+.sg-shell {{ background:{card_bg}; border-radius:12px; overflow:hidden; border:1px solid {line_col}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }}
+.sg-m-title {{ padding:10px 16px; background:{hdr_bg}; border-bottom:1px solid {line_col}; font-size:15px; font-weight:700; color:{hdr_txt}; display:flex; justify-content:space-between; align-items:center; }}
+.sg-m-title-sub {{ font-size:12px; font-weight:500; color:{sub_txt}; }}
+.sg-m-hdr-row {{ display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); background:{hdr_bg}; border-bottom:1px solid {line_col}; }}
+.sg-m-hdr {{ text-align:center; padding:8px 4px; font-size:12.5px; font-weight:700; letter-spacing:0.06em; color:{hdr_txt}; border-right:1px solid {line_col}; }}
+.sg-m-hdr:last-child {{ border-right:none; }}
+.sg-m-grid {{ display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); }}
+.sg-m-cell {{ min-height:112px; padding:6px; border-right:1px solid {line_col}; border-bottom:1px solid {line_col}; box-sizing:border-box; display:flex; flex-direction:column; gap:4px; transition:background 0.12s ease; }}
+.sg-m-cell[data-jump-date] {{ cursor:pointer; }}
+.sg-m-cell[data-jump-date]:hover {{ background:{today_bg}; }}
+.sg-m-cell:nth-child(7n) {{ border-right:none; }}
+.sg-m-day-top {{ display:flex; align-items:center; justify-content:space-between; cursor:pointer; padding:1px 2px; border-radius:6px; }}
+.sg-m-day-top:hover {{ background:{today_bg}; }}
+.sg-m-day-num {{ font-size:13px; font-weight:700; color:{hdr_txt}; }}
+.sg-today-pill {{ display:inline-block; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700; background:#1B365D; color:#FFFFFF; }}
+.sg-m-pills {{ display:flex; flex-direction:column; gap:3px; }}
+.sg-m-pill {{ position:static; border-radius:7px; padding:3px 7px; font-size:11.5px; font-weight:600; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:transform 0.1s ease, box-shadow 0.1s ease; }}
+.sg-m-pill:hover {{ transform:translateY(-1px); box-shadow:0 3px 8px rgba(15,37,68,0.16); }}
+.sg-m-pill.sg-selected {{ box-shadow:0 0 0 2px {sel_ring}; }}
+.sg-m-more {{ font-size:11px; font-weight:700; color:{hdr_txt}; padding:2px 6px; border-radius:6px; cursor:pointer; align-self:flex-start; }}
+.sg-m-more:hover {{ background:{today_bg}; text-decoration:underline; }}
+.sg-legend {{ display:flex; flex-wrap:wrap; justify-content:center; gap:10px 18px; padding:10px 14px; background:{hdr_bg}; border-top:1px solid {line_col}; font-size:12.5px; font-weight:600; color:{time_txt}; }}
+.sg-leg-item {{ display:inline-flex; align-items:center; gap:6px; }}
+.sg-leg-swatch {{ width:14px; height:14px; border-radius:4px; border:1px solid; display:inline-block; }}
+</style>
+<div class='sg-frame'><div class='sg-shell'>
+<div class='sg-m-title'><span>{month_title}</span><span class='sg-m-title-sub'>Click any day to view that day's schedule popup, or click a class pill for details</span></div>
+<div class='sg-m-hdr-row'>{hdr_cells}</div>
+<div class='sg-m-grid'>{''.join(cells_html)}</div>
+<div class='sg-legend'>{''.join(legend_items)}</div>
+</div></div>"""
+
+
+def build_schedule_grid_html(
+    occurrences: list[CalendarOccurrence],
+    *,
+    view_mode: str = "Weekly",
+    selected_date: date,
+    now: datetime | None = None,
+    dark_mode: bool = False,
+    light_tint: str = "Pure White",
+    selected_occurrence_id: str | None = None,
+) -> str:
+    """Build a crisp rounded-pastel HTML/CSS Daily, Weekly, or Monthly schedule grid in Navy-family tones."""
+    target = _coerce_date(selected_date, "selected_date")
+    current_dt = now if now is not None else datetime.now()
+    if view_mode == "Monthly":
+        return _build_monthly_grid_html(
+            occurrences,
+            target=target,
+            current_dt=current_dt,
+            dark_mode=dark_mode,
+            light_tint=light_tint,
+            selected_occurrence_id=selected_occurrence_id,
+        )
+    if view_mode == "Daily":
+        dates = [target]
+    else:
+        w_start, w_end = get_view_date_range("Weekly", target)
+        all_week = _iter_dates(w_start, w_end)
+        has_weekend = any(o.occurrence_date.weekday() >= 5 for o in occurrences if w_start <= o.occurrence_date <= w_end)
+        dates = all_week if (has_weekend or target.weekday() >= 5) else all_week[:5]
+
+    by_date: dict[date, list[CalendarOccurrence]] = {d: [] for d in dates}
+    for occ in occurrences:
+        if occ.occurrence_date in by_date:
+            by_date[occ.occurrence_date].append(occ)
+
+    row_h = 56
+    hours = list(range(_MIN_START_HOUR, _MAX_END_HOUR + 1))
+    total_h = (len(hours) - 1) * row_h
+    frame_bg, card_bg, hdr_bg, line_col, hdr_txt, time_txt, sub_txt, today_bg, shadow = _grid_theme_tokens(dark_mode, light_tint)
+
+    col_count = len(dates)
+    time_col_w = 68
+    grid_tpl = f"{time_col_w}px repeat({col_count}, minmax(0, 1fr))"
+
+    header_cells = [f"<div class='sg-corner'></div>"]
+    for d in dates:
+        day_lbl = DAY_NAME_BY_WEEKDAY[d.weekday()].upper()
+        is_today = d == current_dt.date()
+        today_badge = " <span class='sg-today-pill'>Today</span>" if is_today else ""
+        cls = "sg-day-hdr sg-today-hdr" if is_today else "sg-day-hdr"
+        header_cells.append(
+            f"<div class='{cls}'><div>{day_lbl}{today_badge}</div>"
+            f"<div class='sg-day-sub'>{d.strftime('%b %d')}</div></div>"
+        )
+
+    time_labels_html = "".join(
+        f"<div class='sg-time-slot' style='height:{row_h}px;'>{_fmt_12h_short(h)}</div>"
+        for h in hours[:-1]
+    ) + f"<div class='sg-time-end'>{_fmt_12h_short(hours[-1])}</div>"
+
+    day_cols_html: list[str] = []
+    seen_statuses: set[str] = set()
+    for d in dates:
+        is_today = d == current_dt.date()
+        day_items = by_date[d]
+        placed, lane_count = _assign_overlap_lanes(day_items) if day_items else ([], 1)
+
+        hour_lines = "".join(
+            f"<div class='sg-hour-cell' style='height:{row_h}px;'></div>"
+            for _ in range(len(hours) - 1)
+        )
+
+        cards_html: list[str] = []
+        for occ, lane in placed:
+            seen_statuses.add(occ.status)
+            fill, border, title_col, sub_col = _card_palette(occ, dark_mode)
+            top_px = max(0, (occ.start_hour - _MIN_START_HOUR) * row_h) + 3
+            span_h = max(1, occ.end_hour - occ.start_hour)
+            height_px = max(26, span_h * row_h - 6)
+            width_pct = 100.0 / lane_count
+            left_pct = lane * width_pct
+
+            card_title = _html.escape(f"{occ.course_id} · {occ.section_id}" if occ.section_id else occ.title)
+            time_str = f"{_fmt_12h_short(occ.start_hour)} – {_fmt_12h_short(occ.end_hour)}"
+            sub_parts = [time_str]
+            if occ.room_id:
+                sub_parts.append(occ.room_id)
+            if span_h >= 2 and occ.instructor_name:
+                sub_parts.append(occ.instructor_name)
+            card_sub = _html.escape(" · ".join(sub_parts))
+            hover_tip = _html.escape(occ.details, quote=True)
+            strike = "text-decoration:line-through;opacity:0.85;" if occ.status == "cancelled" else ""
+            dashed = "border-style:dashed;" if occ.section_id is None else ""
+            occ_attr = _html.escape(occ.occurrence_id, quote=True)
+            sel_cls = " sg-selected" if occ.occurrence_id == selected_occurrence_id else ""
+
+            cards_html.append(
+                f"<div class='sg-card{sel_cls}' data-occ-id='{occ_attr}' title='{hover_tip}' style='"
+                f"top:{top_px}px;height:{height_px}px;"
+                f"left:calc({left_pct:.3f}% + 4px);width:calc({width_pct:.3f}% - 8px);"
+                f"background:{fill};border:1px solid {border};{dashed}'>"
+                f"<div class='sg-card-title' style='color:{title_col};{strike}'>{card_title}</div>"
+                f"<div class='sg-card-sub' style='color:{sub_col};'>{card_sub}</div>"
+                f"</div>"
+            )
+
+        now_html = ""
+        if is_today:
+            raw_hr = current_dt.hour + current_dt.minute / 60.0
+            clamped_hr = min(float(_MAX_END_HOUR), max(float(_MIN_START_HOUR), raw_hr))
+            now_top = (clamped_hr - _MIN_START_HOUR) * row_h
+            now_html = (
+                f"<div class='sg-now-line' style='top:{now_top:.1f}px;'>"
+                f"<span class='sg-now-tag'>{current_dt.strftime('%I:%M %p').lstrip('0')}</span></div>"
+            )
+
+        col_bg = f"background:{today_bg};" if is_today else ""
+        day_cols_html.append(
+            f"<div class='sg-day-col' style='height:{total_h}px;{col_bg}'>"
+            f"{hour_lines}{''.join(cards_html)}{now_html}</div>"
+        )
+
+    legend_statuses = [s for s in ("scheduled", "conflict", "unstaffed", "examination", "holiday", "cancelled") if s in seen_statuses] or ["scheduled"]
+    legend_items: list[str] = []
+    for st_key in legend_statuses:
+        dummy = CalendarOccurrence(
+            occurrence_id="", occurrence_date=target, day="Mon", start_hour=8, end_hour=9,
+            status=st_key, symbol="", color="", title="", section_id="X", course_id="CS101",
+            course_name="", instructor_id="", instructor_name="", instructor_active=True,
+            room_id="", building="", floor=1, enrolled_count=0, capacity=0, is_pinned=False,
+            conflict_categories=[], special_event_title=None, details="",
+        )
+        fill, border, _, _ = _card_palette(dummy, dark_mode)
+        lbl = CALENDAR_STATUS_STYLES[st_key]["label"]
+        legend_items.append(
+            f"<span class='sg-leg-item'><span class='sg-leg-swatch' style='background:{fill};border-color:{border};'></span>{lbl}</span>"
+        )
+
+    return f"""<style>
+.sg-frame {{ background:{frame_bg}; padding:10px; border-radius:18px; box-shadow:{shadow}; margin:6px 0 14px; }}
+.sg-shell {{ background:{card_bg}; border-radius:12px; overflow:hidden; border:1px solid {line_col}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }}
+.sg-hdr-row {{ display:grid; grid-template-columns:{grid_tpl}; background:{hdr_bg}; border-bottom:1px solid {line_col}; }}
+.sg-corner {{ border-right:1px solid {line_col}; }}
+.sg-day-hdr {{ text-align:center; padding:11px 6px 9px; font-size:13px; font-weight:700; letter-spacing:0.06em; color:{hdr_txt}; border-right:1px solid {line_col}; }}
+.sg-day-hdr:last-child {{ border-right:none; }}
+.sg-day-sub {{ font-size:11.5px; font-weight:500; letter-spacing:0; color:{sub_txt}; margin-top:2px; }}
+.sg-today-pill {{ display:inline-block; margin-left:4px; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:700; letter-spacing:0; background:#1B365D; color:#FFFFFF; vertical-align:middle; }}
+.sg-body {{ display:grid; grid-template-columns:{grid_tpl}; }}
+.sg-time-col {{ border-right:1px solid {line_col}; position:relative; background:{card_bg}; }}
+.sg-time-slot {{ padding:4px 10px 0 0; text-align:right; font-size:12px; font-weight:600; color:{time_txt}; border-bottom:1px solid {line_col}; box-sizing:border-box; }}
+.sg-time-end {{ position:absolute; right:10px; bottom:3px; font-size:11.5px; font-weight:600; color:{time_txt}; }}
+.sg-day-col {{ position:relative; border-right:1px solid {line_col}; box-sizing:border-box; }}
+.sg-day-col:last-child {{ border-right:none; }}
+.sg-hour-cell {{ border-bottom:1px solid {line_col}; box-sizing:border-box; }}
+.sg-card {{ position:absolute; border-radius:10px; padding:5px 9px; box-sizing:border-box; overflow:hidden; cursor:pointer; transition:transform 0.12s ease, box-shadow 0.12s ease; }}
+.sg-card:hover {{ z-index:20; transform:translateY(-1px); box-shadow:0 4px 12px rgba(15,37,68,0.18); }}
+.sg-card.sg-selected {{ z-index:18; box-shadow:0 0 0 2.5px {'#93C5FD' if dark_mode else '#1B365D'}; }}
+.sg-card-title {{ font-size:13px; font-weight:700; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.sg-card-sub {{ font-size:11.5px; font-weight:500; line-height:1.3; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.sg-now-line {{ position:absolute; left:0; right:0; border-top:2px dashed #B91C1C; z-index:15; pointer-events:none; }}
+.sg-now-tag {{ position:absolute; right:4px; top:-16px; background:#B91C1C; color:#FFFFFF; font-size:10px; font-weight:700; padding:1px 6px; border-radius:999px; }}
+.sg-legend {{ display:flex; flex-wrap:wrap; justify-content:center; gap:10px 18px; padding:10px 14px; background:{hdr_bg}; border-top:1px solid {line_col}; font-size:12.5px; font-weight:600; color:{time_txt}; }}
+.sg-leg-item {{ display:inline-flex; align-items:center; gap:6px; }}
+.sg-leg-swatch {{ width:14px; height:14px; border-radius:4px; border:1px solid; display:inline-block; }}
+</style>
+<div class='sg-frame'><div class='sg-shell'>
+<div class='sg-hdr-row'>{''.join(header_cells)}</div>
+<div class='sg-body'><div class='sg-time-col' style='height:{total_h}px;'>{time_labels_html}</div>{''.join(day_cols_html)}</div>
+<div class='sg-legend'>{''.join(legend_items)}</div>
+</div></div>"""
+
+
+_SCHEDULE_GRID_COMPONENT: Any = None
+
+
+def render_schedule_grid(
+    occurrences: list[CalendarOccurrence],
+    *,
+    view_mode: str = "Weekly",
+    selected_date: date,
+    now: datetime | None = None,
+    dark_mode: bool = False,
+    light_tint: str = "Pure White",
+    selected_occurrence_id: str | None = None,
+    key: str = "schedule_grid",
+) -> dict[str, Any] | None:
+    """Render the clickable HTML/CSS pastel schedule grid component in Streamlit."""
+    global _SCHEDULE_GRID_COMPONENT
+    if _SCHEDULE_GRID_COMPONENT is None:
+        import streamlit.components.v1 as components
+
+        comp_dir = Path(__file__).resolve().parent / "components" / "schedule_grid"
+        _SCHEDULE_GRID_COMPONENT = components.declare_component("schedule_grid", path=str(comp_dir))
+    grid_html = build_schedule_grid_html(
+        occurrences,
+        view_mode=view_mode,
+        selected_date=selected_date,
+        now=now,
+        dark_mode=dark_mode,
+        light_tint=light_tint,
+        selected_occurrence_id=selected_occurrence_id,
+    )
+    res = _SCHEDULE_GRID_COMPONENT(grid_html=grid_html, key=key, default=None)
+    return res if isinstance(res, dict) else None

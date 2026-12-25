@@ -871,3 +871,37 @@ def test_plotly_figures_daily_weekly_monthly_and_current_time_highlights() -> No
         assert fig.layout.legend.orientation == "h"
         assert float(fig.layout.legend.y) < 0.0
         assert int(fig.layout.margin.b) >= 75
+
+    # HTML pastel schedule grid renders rounded cards, 12-hour labels, and Light/Dark Navy tones
+    from src.calendar_view import build_schedule_grid_html
+
+    light_html = build_schedule_grid_html(
+        weekly_occs,
+        view_mode="Weekly",
+        selected_date=date(2026, 4, 15),
+        now=now_dt,
+        dark_mode=False,
+        selected_occurrence_id=weekly_occs[0].occurrence_id,
+    )
+    assert "sg-frame" in light_html and "sg-card" in light_html and "MON" in light_html and "9 AM" in light_html
+    assert "data-occ-id=" in light_html and "sg-selected" in light_html
+    assert "#D6E2EE" in light_html or "#DFE5F0" in light_html or "#D8E8EC" in light_html
+
+    comp_html = (Path(__file__).resolve().parent.parent / "src" / "components" / "schedule_grid" / "index.html").read_text(encoding="utf-8")
+    assert "streamlit:componentReady" in comp_html and "streamlit:setComponentValue" in comp_html and "data-occ-id" in comp_html
+
+    dark_html = build_schedule_grid_html(
+        weekly_occs, view_mode="Daily", selected_date=date(2026, 4, 15), now=now_dt, dark_mode=True
+    )
+    assert "#0B1526" in dark_html and "#13233D" in dark_html and "sg-legend" in dark_html
+
+    monthly_html = build_schedule_grid_html(
+        monthly_occs,
+        view_mode="Monthly",
+        selected_date=date(2026, 4, 15),
+        now=now_dt,
+        dark_mode=False,
+        selected_occurrence_id=monthly_occs[0].occurrence_id,
+    )
+    assert "April 2026" in monthly_html and "sg-m-grid" in monthly_html and "SUN" in monthly_html
+    assert "data-occ-id=" in monthly_html and "data-jump-date=" in monthly_html and "sg-selected" in monthly_html

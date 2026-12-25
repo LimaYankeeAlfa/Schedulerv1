@@ -1201,3 +1201,15 @@ def test_dashboard_dark_mode_toggle_and_chart_sync() -> None:
     at.toggle(key="ui_dark_mode").set_value(False).run()
     assert len(at.exception) == 0
     assert at.session_state["ui_dark_mode"] is False
+
+    # Clickable schedule-grid event deduplication and modal popup trigger.
+    from src.dashboard import process_schedule_grid_event
+
+    clicked, last_id = process_schedule_grid_event({"event_id": "sg-1", "occurrence_id": "2026-04-15:SEC-1"}, None)
+    assert (clicked, last_id) == ("2026-04-15:SEC-1", "sg-1")
+    dup_clicked, dup_last = process_schedule_grid_event({"event_id": "sg-1", "occurrence_id": "2026-04-15:SEC-1"}, last_id)
+    assert (dup_clicked, dup_last) == (None, "sg-1")
+
+    at.radio(key="active_section").set_value("Schedules").run()
+    at.button(key="cal_open_popup_btn").click().run()
+    assert len(at.exception) == 0
