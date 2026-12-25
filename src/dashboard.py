@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy, html, json, sys
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
@@ -16,9 +16,9 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src import (
-    admin_ux as ux, calendar_view as calv, editor as ed, floorplan as fp,
-    floorplan_editor as fpe, io_export as iox, irregular_resolver as ir,
-    replacements as rep, section_ops as sops,
+    admin_ux as ux, calendar_view as calv, campus_map as cmap, editor as ed, floorplan as fp,
+    floorplan_editor as fpe, io_export as iox, irregular_resolver as ir, qr_code as qrc,
+    replacements as rep, section_ops as sops, teacher_availability as tav,
 )
 from src.checker import check_schedule, summarize_schedule_metrics
 from src.generator import generate_dataset, load_dataset
@@ -44,10 +44,30 @@ _CHANGE_LABEL_MAP: dict[str, str] = {
     "section_moved": "Class Moved", "reassigned_instructor": "Teacher Reassigned",
     "enrollment_dropped": "Student Removed from Roster", "irregular_section_switched": "Irregular Student Switched Section",
 }
-_SCHEDULES_MODES: tuple[str, ...] = ("Calendar View", "Manage Classes", "Manage Students", "Manage Teachers")
+_SCHEDULES_MODES: tuple[str, ...] = ("Calendar View", "Teacher Availability", "Manage Classes", "Manage Students", "Manage Teachers")
 _CAMPUS_MAP_MODES: tuple[str, ...] = ("View Live Schedule", "Edit Floor Layout")
 _REPORTS_MODES: tuple[str, ...] = ("Problems & Fixes", "Room Use & Busy Hours", "Demand & Advising", "Import, Print & Export")
 _SUBMODE_KEYS: dict[str, str] = {"Schedules": "schedules_mode", "Campus Map": "campus_map_mode", "Reports & Export": "reports_mode"}
+
+
+def allowed_sections_for_role(role: str) -> tuple[str, ...]:
+    """Return top-level navigation sections permitted for the selected user role."""
+    return ux.NAV_SECTIONS if role == "Administrator" else ("Schedules", "Campus Map")
+
+
+def allowed_schedules_modes_for_role(role: str) -> tuple[str, ...]:
+    """Return Schedules submodes permitted for the selected user role."""
+    return _SCHEDULES_MODES if role == "Administrator" else ("Calendar View", "Teacher Availability")
+
+
+def allowed_campus_map_modes_for_role(role: str) -> tuple[str, ...]:
+    """Return Campus Map submodes permitted for the selected user role."""
+    return _CAMPUS_MAP_MODES if role == "Administrator" else ("View Live Schedule",)
+
+
+def apply_room_query_param(schedule: SemesterSchedule, room_param: str | None) -> dict[str, Any] | None:
+    """Resolve a ?room=<id> door QR deep-link against the active schedule."""
+    return cmap.resolve_room_deep_link(schedule, room_param)
 
 # --- Pure state, data, and figure helpers (exported & unit-tested) ---
 
@@ -394,6 +414,32 @@ def _ensure_floorplan_editor_state(schedule: SemesterSchedule) -> fpe.FloorPlanE
     st.session_state.setdefault("fp_selected_item", None)
     st.session_state.setdefault("fp_last_canvas_event_id", None)
     return st.session_state["floorplan_editor_state"]
+
+
+def _ensure_teacher_ops(schedule: SemesterSchedule) -> tav.TeacherOpsStore:
+    if "teacher_ops_store" not in st.session_state:
+        st.session_state["teacher_ops_store"] = tav.load_teacher_ops(_REPO_ROOT / tav.DEFAULT_TEACHER_OPS_PATH, schedule)
+    else:
+        st.session_state["teacher_ops_store"] = tav.ensure_teacher_ops_for_schedule(st.session_state["teacher_ops_store"], schedule)
+    return st.session_state["teacher_ops_store"]
+
+
+def _ensure_campus_ops(schedule: SemesterSchedule) -> cmap.CampusOpsStore:
+    if "campus_ops_store" not in st.session_state:
+        st.session_state["campus_ops_store"] = cmap.load_campus_ops(_REPO_ROOT / cmap.DEFAULT_CAMPUS_OPS_PATH, schedule)
+    else:
+        st.session_state["campus_ops_store"] = cmap.ensure_campus_ops_for_schedule(st.session_state["campus_ops_store"], schedule)
+    return st.session_state["campus_ops_store"]
+
+
+def _default_weekday_date(base: date | None = None) -> date:
+    d = base or date.today()
+    return d + timedelta(days=(7 - d.weekday())) if d.weekday() >= 5 else d
+
+
+def _date_for_day_in_week(anchor: date, day_name: str) -> date:
+    w_start, _ = calv.get_view_date_range("Weekly", anchor)
+    return w_start + timedelta(days=list(DAYS).index(day_name)) if day_name in DAYS else anchor
 
 def _render_suggestion_row(sug: dict[str, Any], btn_label: str, btn_key: str, *, disabled: bool = False) -> bool:
     seat_word = "seat" if sug["spare_seats"] == 1 else "seats"
@@ -924,7 +970,7 @@ def _render_occurrence_detail_body(
             _request_nav("Campus Map", "View Live Schedule")
             st.rerun()
     sec_obj = maps.sections.get(det["section_id"])
-    if sec_obj is not None:
+    if sec_obj is not None and st.session_state.get("ui_user_role", "Administrator") == "Administrator":
         with st.expander(f"Quick Edit Class — {sec_obj.course_id} ({sec_obj.section_id})", expanded=False):
             _render_section_edit_form(wb_state, maps, sec_obj, form_key=f"{key_prefix}_quick_modify_form_{sec_obj.section_id}", submit_label="Save Quick Edit", include_duration=False, note_prefix="Quick-edited")
         _render_quick_replacement_finder(wb_state, sec_obj.section_id, key_prefix=key_prefix)
@@ -1123,6 +1169,9 @@ def _render_calendar_tab(wb_state: WorkbenchState) -> None:
             st.dataframe(pd.DataFrame([ev.to_dict() for ev in special_events]), width="stretch", hide_index=True)
         else:
             st.info("No holidays, exams, or cancelled days configured yet.")
+        if st.session_state.get("ui_user_role", "Administrator") != "Administrator":
+            st.caption("Read-only view. Switch to Administrator to add or edit school-wide holidays and exams.")
+            return
         ec1, ec2 = st.columns(2)
         with ec1:
             st.markdown("##### Add Holiday, Exam, or Cancelled Day")
@@ -1169,122 +1218,638 @@ def _render_calendar_tab(wb_state: WorkbenchState) -> None:
                 st.session_state["calendar_special_events"] = calv.default_special_events(date.today())
                 _flash_and_rerun("cal_flash", "info", "Reset holidays and events to school defaults.")
 
-# --- Section 3: Campus Map (View Live Schedule & Edit Floor Layout) ---
+# --- Task 23: Teacher Availability ---
+
+
+@st.dialog("Request Office Hours Meeting", width="medium")
+def _show_meeting_request_dialog(
+    wb_state: WorkbenchState,
+    teacher_id: str,
+    teacher_name: str,
+    event_date: date,
+    start_min: int,
+    end_min: int,
+    role: str,
+    default_requester: str,
+) -> None:
+    st.markdown(f"**Teacher:** {teacher_name}")
+    st.caption(f"{event_date.strftime('%A, %B %d, %Y')} · {tav.format_minutes_12h(start_min)} - {tav.format_minutes_12h(end_min)}")
+    with st.form(f"ta_mreq_form_{teacher_id}_{event_date.isoformat()}_{start_min}"):
+        req_name = st.text_input("Your Name", value=default_requester)
+        d1, d2 = st.columns(2)
+        req_s = int(d1.slider("Start Time", min_value=start_min, max_value=max(start_min, end_min - 15), value=start_min, step=15, format="%d"))
+        req_e = int(d2.slider("End Time", min_value=min(end_min, req_s + 15), max_value=end_min, value=min(end_min, req_s + 30), step=15, format="%d"))
+        st.caption(f"Selected slot: {tav.format_minutes_12h(req_s)} - {tav.format_minutes_12h(req_e)}")
+        topic = st.text_input("Meeting Topic", value="Course Advising / Questions")
+        if st.form_submit_button("Send Meeting Request", type="primary"):
+            try:
+                _, special_events = _ensure_calendar_state()
+                store = _ensure_teacher_ops(wb_state.working_schedule)
+                new_store, created = tav.submit_meeting_request(
+                    wb_state.working_schedule, store, instructor_id=teacher_id,
+                    requester_name=req_name or default_requester, requester_role=role,
+                    event_date=event_date, start_min=req_s, end_min=req_e, topic=topic,
+                    special_events=special_events,
+                )
+                st.session_state["teacher_ops_store"] = new_store
+                _flash_and_rerun("ta_flash", "success", f"Sent meeting request {created.request_id} to {teacher_name} (Pending approval).")
+            except ValueError as exc:
+                st.error(str(exc))
+
+
+def _render_teacher_availability_view(wb_state: WorkbenchState, role: str, viewer_inst_id: str | None) -> None:
+    schedule = wb_state.working_schedule
+    store = _ensure_teacher_ops(schedule)
+    _, special_events = _ensure_calendar_state()
+    maps = _schedule_maps(schedule)
+    dark_mode = bool(st.session_state.get("ui_dark_mode", False))
+    light_tint = str(st.session_state.get("ui_light_tint", "Pure White"))
+
+    privacy_note = (
+        "Students see public availability labels and open office hours only (private meeting details and internal class codes are hidden)."
+        if role == "Student"
+        else ("Teachers can update their own manual availability status and approve or decline incoming office-hour meeting requests."
+              if role == "Teacher" else "Administrators see full course codes, schedule data, private meeting blocks, and all meeting requests.")
+    )
+    _tab_guide(f"Live Teacher Availability updates immediately whenever classes or meetings change. {privacy_note}")
+    st.subheader(f"Teacher Availability — Semester {schedule.semester_id}")
+    _flash_banner("ta_flash")
+
+    if role in ("Administrator", "Teacher"):
+        ops_path = _REPO_ROOT / tav.DEFAULT_TEACHER_OPS_PATH
+        tb1, tb2, tb3 = st.columns([1.4, 1.4, 3.2])
+        if tb1.button("Save Teacher Ops", key="ta_save_ops_btn", width="stretch"):
+            saved = tav.save_teacher_ops(store, ops_path)
+            _flash_and_rerun("ta_flash", "success", f"Saved teacher availability data to {saved}.")
+        if tb2.button("Load Saved Ops", key="ta_load_ops_btn", disabled=not ops_path.exists(), width="stretch"):
+            st.session_state["teacher_ops_store"] = tav.load_teacher_ops(ops_path, schedule)
+            _flash_and_rerun("ta_flash", "info", f"Reloaded teacher availability data from {ops_path}.")
+        tb3.caption("Stored in `data/teacher_ops.json`, separate from regular semester files.")
+
+    # Filters + Date & Time picker
+    st.session_state.setdefault("ta_check_date", _default_weekday_date())
+    st.session_state.setdefault("ta_check_min", 9 * 60)
+    f1, f2, f3, f4 = st.columns([2.0, 1.5, 1.6, 1.5])
+    q_txt = f1.text_input("Search Teacher", value="", placeholder="Name, department, or subject...", key="ta_search")
+    depts = ["All"] + sorted({i.department for i in schedule.instructors})
+    sel_dept = f2.selectbox("Department", options=depts, key="ta_filter_dept")
+    sel_subj = f3.selectbox("Subject", options=["All"] + maps.course_ids, format_func=lambda c: "All Subjects" if c == "All" else f"{c} — {maps.courses[c].name}", key="ta_filter_subj")
+    sel_stat = f4.selectbox("Status", options=["All", *tav.TEACHER_STATUSES], format_func=lambda s: "All Statuses" if s == "All" else tav.TEACHER_STATUS_STYLES[s]["label"], key="ta_filter_status")
+
+    dt1, dt2 = st.columns([1.6, 3.4])
+    check_date: date = dt1.date_input("Check Date", key="ta_check_date")
+    check_min: int = int(dt2.select_slider(
+        "Check Time (5-min steps)",
+        options=list(range(HOURS[0] * 60, (HOURS[-1] + 1) * 60, 5)),
+        format_func=tav.format_minutes_12h,
+        key="ta_check_min",
+    ))
+
+    # Manual Status Override bar (Teacher for self; Admin for selected teacher)
+    all_inst_ids = maps.real_inst_ids
+    _ensure_option("ta_selected_teacher", all_inst_ids)
+    override_target_id = viewer_inst_id if role == "Teacher" else st.session_state.get("ta_selected_teacher")
+    if role in ("Teacher", "Administrator") and override_target_id in maps.instructors:
+        tgt_inst = maps.instructors[override_target_id]
+        cur_ov = store.manual_overrides.get(override_target_id)
+        with st.expander(
+            f"Manual Availability Override — {tgt_inst.name}" + (f" [Active: {tav.TEACHER_STATUS_STYLES[cur_ov.status]['short']}]" if cur_ov else " [Automatic]"),
+            expanded=(role == "Teacher"),
+        ):
+            mc1, mc2, mc3 = st.columns([2.0, 2.0, 1.4])
+            mode_opts = ["auto", *tav.TEACHER_STATUSES]
+            cur_mode = cur_ov.status if cur_ov else "auto"
+            new_mode = mc1.selectbox(
+                "Set Status",
+                options=mode_opts,
+                index=mode_opts.index(cur_mode),
+                format_func=lambda k: "Automatic (Follow Schedule)" if k == "auto" else tav.TEACHER_STATUS_STYLES[k]["label"],
+                key=f"ta_manual_status_sel_{override_target_id}",
+            )
+            ov_note = mc2.text_input("Optional Note", value=cur_ov.note if cur_ov else "", key=f"ta_manual_note_{override_target_id}")
+            if mc3.button("Apply Status", key=f"ta_apply_manual_btn_{override_target_id}", type="primary", width="stretch"):
+                if new_mode == "auto":
+                    st.session_state["teacher_ops_store"] = tav.clear_manual_status(store, override_target_id)
+                    _flash_and_rerun("ta_flash", "info", f"Restored automatic schedule status for {tgt_inst.name}.")
+                else:
+                    st.session_state["teacher_ops_store"] = tav.set_manual_status(store, override_target_id, new_mode, note=ov_note)
+                    _flash_and_rerun("ta_flash", "success", f"Updated {tgt_inst.name}'s status to {tav.TEACHER_STATUS_STYLES[new_mode]['label']}.")
+
+    # Legend swatches
+    swatches = "".join(
+        f"<span><span style='display:inline-block;width:13px;height:13px;border-radius:50%;background:{tav.TEACHER_STATUS_STYLES[k]['color']};margin-right:6px;vertical-align:middle;'></span>{tav.TEACHER_STATUS_STYLES[k]['label']}</span>"
+        for k in tav.TEACHER_STATUSES
+    )
+    st.markdown(f"<div style='display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:9px 14px;margin:4px 0 12px;border-radius:9px;background:rgba(148,163,184,0.14);font-size:14.5px;font-weight:600;'>{swatches}</div>", unsafe_allow_html=True)
+
+    records = tav.list_teacher_availability(
+        schedule, store, check_date, check_min,
+        role=role, viewer_instructor_id=viewer_inst_id,
+        department=sel_dept, subject=sel_subj, status_filter=sel_stat, search_query=q_txt,
+        special_events=special_events,
+    )
+    counts = {k: sum(1 for r in records if r["status"] == k) for k in tav.TEACHER_STATUSES}
+    _metric_row([
+        ("Teachers Shown", len(records)),
+        ("Office Hours (Green)", counts["available"]),
+        ("In Class (Red)", counts["in_class"]),
+        ("Private Meeting (Amber)", counts["private_meeting"]),
+        ("Not on Campus (Gray)", counts["off_campus"]),
+    ])
+
+    if not records:
+        st.info("No teachers match the selected filters.")
+    else:
+        for r in records[:20]:
+            st_s = tav.TEACHER_STATUS_STYLES[r["status"]]
+            pill_bg = st_s["dark_fill"] if dark_mode else st_s["fill"]
+            pill_fg = st_s["dark_text"] if dark_mode else st_s["color"]
+            pill_bd = st_s["dark_border"] if dark_mode else st_s["border"]
+            c_info, c_sched, c_map = st.columns([3.8, 1.3, 1.3])
+            c_info.markdown(
+                f"<div style='padding:8px 12px;border-radius:10px;border:1px solid {pill_bd};background:{pill_bg};margin-bottom:6px;'>"
+                f"<span style='font-weight:800;color:{pill_fg};font-size:15.5px;'>{st_s['badge']} {html.escape(r['name'])}</span> "
+                f"<span style='font-size:13.5px;opacity:0.85;color:{pill_fg};'>({html.escape(r['department'])})</span><br>"
+                f"<span style='font-size:14px;font-weight:600;color:{pill_fg};'>{html.escape(r['summary'])}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+            if c_sched.button("Weekly Schedule", key=f"ta_pick_{r['instructor_id']}", width="stretch"):
+                st.session_state["ta_selected_teacher"] = r["instructor_id"]
+                st.rerun()
+            if r["room_id"]:
+                if c_map.button(f"Room {r['room_id']}", key=f"ta_map_{r['instructor_id']}", width="stretch"):
+                    _on_locate_floorplan({
+                        "room_id": r["room_id"], "building": r["building"], "floor": int(r["floor"] or 1),
+                        "day": calv.DAY_NAME_BY_WEEKDAY[check_date.weekday()] if check_date.weekday() < 5 else "Mon",
+                        "hour": check_min // 60, "time_min": check_min, "event_date": check_date.isoformat(),
+                    })
+                    _request_nav("Campus Map", "View Live Schedule")
+                    st.rerun()
+            else:
+                c_map.caption("No room link")
+
+    st.divider()
+    st.markdown("#### Teacher Weekly Schedule & Office Hours Booking")
+    if all_inst_ids:
+        sel_tid = st.selectbox(
+            "Select a Teacher to View Weekly Schedule",
+            options=all_inst_ids,
+            format_func=lambda tid: f"{maps.instructors[tid].name} ({maps.instructors[tid].department})",
+            key="ta_selected_teacher",
+        )
+        sel_inst = maps.instructors[sel_tid]
+        sel_rec = tav.evaluate_teacher_status(
+            schedule, store, sel_tid, check_date, check_min,
+            role=role, viewer_instructor_id=viewer_inst_id, special_events=special_events,
+        )
+        sc1, sc2 = st.columns([3.5, 1.5])
+        sc1.info(f"**{sel_inst.name}** ({sel_inst.department}) at {check_date.isoformat()} {tav.format_minutes_12h(check_min)} — **{sel_rec['status_label']}**: {sel_rec['detail']}")
+        if sel_rec["room_id"] and sc2.button(f"Show Room {sel_rec['room_id']} on Map", key="ta_sel_jump_map_btn", type="primary", width="stretch"):
+            _on_locate_floorplan({
+                "room_id": sel_rec["room_id"], "building": sel_rec["building"], "floor": int(sel_rec["floor"] or 1),
+                "day": calv.DAY_NAME_BY_WEEKDAY[check_date.weekday()] if check_date.weekday() < 5 else "Mon",
+                "hour": check_min // 60, "time_min": check_min, "event_date": check_date.isoformat(),
+            })
+            _request_nav("Campus Map", "View Live Schedule")
+            st.rerun()
+
+        st.caption("Click any green Office Hours slot below to send a meeting request, or click a red class block to locate the classroom.")
+        grid_html, slot_meta = tav.build_teacher_weekly_schedule_html(
+            schedule, store, sel_tid, selected_date=check_date,
+            role=role, viewer_instructor_id=viewer_inst_id,
+            dark_mode=dark_mode, light_tint=light_tint, special_events=special_events,
+        )
+        evt = calv.render_custom_schedule_grid(grid_html, key=f"ta_weekly_grid_{sel_tid}_{check_date.isoformat()}")
+        clicked_slot, new_last = process_schedule_grid_event(evt, st.session_state.get("ta_last_grid_event_id"))
+        if new_last != st.session_state.get("ta_last_grid_event_id"):
+            st.session_state["ta_last_grid_event_id"] = new_last
+
+        open_oh_meta: dict[str, Any] | None = None
+        if clicked_slot and clicked_slot in slot_meta:
+            meta = slot_meta[clicked_slot]
+            if meta["kind"] == "office_hours":
+                open_oh_meta = meta
+            elif meta["kind"] == "class" and meta.get("room_id"):
+                rm = maps.rooms.get(meta["room_id"])
+                if rm:
+                    _on_locate_floorplan({
+                        "room_id": rm.room_id, "building": rm.building, "floor": int(rm.floor),
+                        "day": calv.DAY_NAME_BY_WEEKDAY[date.fromisoformat(meta["event_date"]).weekday()],
+                        "hour": int(meta["start_min"]) // 60, "time_min": int(meta["start_min"]),
+                        "event_date": meta["event_date"],
+                    })
+                    _request_nav("Campus Map", "View Live Schedule")
+                    st.rerun()
+
+        oh_slots = [m for m in slot_meta.values() if m["kind"] == "office_hours"]
+        if oh_slots:
+            oc1, oc2 = st.columns([3.2, 1.5])
+            pick_idx = oc1.selectbox(
+                "Or Choose an Open Office-Hour Slot to Request",
+                options=list(range(len(oh_slots))),
+                format_func=lambda i: f"{oh_slots[i]['event_date']} · {tav.format_minutes_12h(oh_slots[i]['start_min'])} - {tav.format_minutes_12h(oh_slots[i]['end_min'])} ({oh_slots[i]['location']})",
+                key=f"ta_oh_pick_{sel_tid}",
+            )
+            if oc2.button("Request Meeting", key="ta_open_mreq_btn", type="primary", width="stretch"):
+                open_oh_meta = oh_slots[pick_idx]
+
+        if open_oh_meta is not None:
+            def_req = maps.instructors[viewer_inst_id].name if (role == "Teacher" and viewer_inst_id in maps.instructors) else ("Administrator" if role == "Administrator" else "Student")
+            _show_meeting_request_dialog(
+                wb_state, sel_tid, sel_inst.name, date.fromisoformat(open_oh_meta["event_date"]),
+                int(open_oh_meta["start_min"]), int(open_oh_meta["end_min"]), role, def_req,
+            )
+
+        if role == "Administrator" or (role == "Teacher" and viewer_inst_id == sel_tid):
+            with st.expander("Schedule a Private Meeting Block (Amber)", expanded=False):
+                with st.form(f"ta_add_priv_mtg_{sel_tid}"):
+                    pm_title = st.text_input("Meeting Label (hidden from students)", value="Department Meeting")
+                    pm_dt = st.date_input("Date", value=check_date)
+                    p1, p2 = st.columns(2)
+                    pm_s = int(p1.selectbox("Start", options=list(range(HOURS[0] * 60, HOURS[-1] * 60 + 1, 30)), index=2, format_func=tav.format_minutes_12h))
+                    pm_e = int(p2.selectbox("End", options=list(range(HOURS[0] * 60 + 30, (HOURS[-1] + 1) * 60 + 1, 30)), index=3, format_func=tav.format_minutes_12h))
+                    if st.form_submit_button("Add Private Meeting", type="primary"):
+                        try:
+                            new_store, created = tav.add_private_meeting(store, sel_tid, event_date=pm_dt, start_min=pm_s, end_min=pm_e, title=pm_title)
+                            st.session_state["teacher_ops_store"] = new_store
+                            _flash_and_rerun("ta_flash", "success", f"Added private meeting {created.meeting_id}; teacher status updated immediately.")
+                        except ValueError as exc:
+                            st.error(str(exc))
+
+    # Meeting Request Queue
+    st.divider()
+    st.markdown("#### Office-Hour Meeting Requests")
+    visible_reqs = [
+        req for req in store.meeting_requests
+        if role == "Administrator" or role == "Student" or (role == "Teacher" and req.instructor_id == viewer_inst_id)
+    ]
+    if not visible_reqs:
+        st.caption("No meeting requests submitted yet. Click any green office-hour slot above to send one.")
+    else:
+        for req in reversed(visible_reqs):
+            t_name = maps.instructors[req.instructor_id].name if req.instructor_id in maps.instructors else req.instructor_id
+            rng = f"{tav.format_minutes_12h(req.start_min)} - {tav.format_minutes_12h(req.end_min)}"
+            can_decide = req.status == "pending" and (role == "Administrator" or (role == "Teacher" and req.instructor_id == viewer_inst_id))
+            rc1, rc2, rc3 = st.columns([4.0, 1.0, 1.0])
+            rc1.markdown(f"**{req.request_id}** [{req.status.upper()}] — **{req.requester_name}** with **{t_name}** on `{req.event_date}` ({rng}) · *{req.topic}*")
+            if can_decide:
+                if rc2.button("Approve", key=f"ta_approve_{req.request_id}", type="primary", width="stretch"):
+                    try:
+                        ns, _ = tav.decide_meeting_request(schedule, store, req.request_id, approve=True, special_events=special_events)
+                        st.session_state["teacher_ops_store"] = ns
+                        _flash_and_rerun("ta_flash", "success", f"Approved {req.request_id} and booked an Amber private meeting block.")
+                    except ValueError as exc:
+                        st.error(str(exc))
+                if rc3.button("Decline", key=f"ta_decline_{req.request_id}", width="stretch"):
+                    ns, _ = tav.decide_meeting_request(schedule, store, req.request_id, approve=False, special_events=special_events)
+                    st.session_state["teacher_ops_store"] = ns
+                    _flash_and_rerun("ta_flash", "info", f"Declined meeting request {req.request_id}.")
+
+
+# --- Section 3: Campus Map (Task 24 Live SVG Map & Classroom Schedules + Edit Floor Layout) ---
+
+
+@st.dialog("Request Classroom", width="medium")
+def _show_classroom_request_dialog(
+    wb_state: WorkbenchState,
+    room_id: str,
+    default_date: date,
+    default_start_min: int,
+    role: str,
+    default_requester: str,
+) -> None:
+    st.markdown(f"**Classroom:** Room `{room_id}`")
+    with st.form(f"cm_req_form_{room_id}"):
+        req_name = st.text_input("Requester Name", value=default_requester)
+        purpose = st.radio("Request Type", options=["class", "event"], format_func=lambda k: "Class / Make-up Session" if k == "class" else "Campus Event / Meeting", horizontal=True)
+        title = st.text_input("Course Code or Event Title", value="Make-up Class" if purpose == "class" else "Department Workshop")
+        req_dt = st.date_input("Date", value=default_date)
+        t1, t2 = st.columns(2)
+        slots = list(range(HOURS[0] * 60, (HOURS[-1] + 1) * 60 + 1, 30))
+        def_s = min(slots[:-1], key=lambda v: abs(v - default_start_min))
+        s_idx = slots[:-1].index(def_s)
+        req_s = int(t1.selectbox("Start Time", options=slots[:-1], index=s_idx, format_func=tav.format_minutes_12h))
+        end_opts = [v for v in slots if v > req_s]
+        req_e = int(t2.selectbox("End Time", options=end_opts, index=min(1, len(end_opts) - 1), format_func=tav.format_minutes_12h))
+        if st.form_submit_button("Submit Classroom Request", type="primary"):
+            try:
+                _, special_events = _ensure_calendar_state()
+                c_store = _ensure_campus_ops(wb_state.working_schedule)
+                new_cstore, created = cmap.submit_classroom_request(
+                    wb_state.working_schedule, c_store, room_id=room_id,
+                    requester_name=req_name or default_requester, requester_role=role,
+                    event_date=req_dt, start_min=req_s, end_min=req_e,
+                    purpose_kind=purpose, title=title, special_events=special_events,
+                )
+                st.session_state["campus_ops_store"] = new_cstore
+                _flash_and_rerun("cm_flash", "success", f"Submitted classroom request {created.request_id} for Room {room_id} (Pending admin approval).")
+            except ValueError as exc:
+                st.error(str(exc))
+
 
 def _render_floor_plan_view(
     wb_state: WorkbenchState, bldg_floors: dict[str, list[int]],
     sel_bldg: str, sel_floor: int, sel_day: str, sel_hour: int,
+    *, sel_min: int | None = None, sel_date: date | None = None,
+    role: str = "Administrator", viewer_inst_id: str | None = None,
 ) -> None:
     schedule = wb_state.working_schedule
     maps = _schedule_maps(schedule)
     buildings = list(bldg_floors)
+    c_store = _ensure_campus_ops(schedule)
+    _, special_events = _ensure_calendar_state()
+    dark_mode = bool(st.session_state.get("ui_dark_mode", False))
+    light_tint = str(st.session_state.get("ui_light_tint", "Pure White"))
+    target_min = int(sel_min if sel_min is not None else sel_hour * 60)
+    target_date = sel_date if sel_date is not None else _date_for_day_in_week(_default_weekday_date(), sel_day)
+
+    _flash_banner("cm_flash")
+    if st.session_state.get("cm_qr_banner"):
+        qb1, qb2 = st.columns([5, 1.2])
+        qb1.success(st.session_state["cm_qr_banner"])
+        if qb2.button("Dismiss", key="cm_dismiss_qr_banner", width="stretch"):
+            st.session_state.pop("cm_qr_banner", None)
+            st.rerun()
 
     focus = st.session_state.get("floorplan_focus_target")
     if isinstance(focus, dict):
         fm, fb = st.columns([5, 1.5])
-        fm.info(f"Showing room from Calendar: Room `{focus.get('room_id')}` ({focus.get('building')}, Floor {focus.get('floor')}) on {focus.get('day')} at {ux.format_hour_12h(int(focus.get('hour', HOURS[0])))}.")
+        fm.info(f"Focused Room: Room `{focus.get('room_id')}` ({focus.get('building')}, Floor {focus.get('floor')}) on {focus.get('day')} at {tav.format_minutes_12h(int(focus.get('time_min', int(focus.get('hour', HOURS[0])) * 60)))}.")
         fb.button("Clear Calendar Focus", key="fp_clear_calendar_focus", on_click=_on_clear_floorplan_focus, width="stretch")
 
-    snap = fp.get_floor_plan_snapshot(schedule, building=sel_bldg, floor=sel_floor, day=sel_day, hour=sel_hour)
-    counts = snap["status"].value_counts().to_dict() if not snap.empty else {}
+    # Floor live statuses (Green / Red / Amber / Gray)
+    floor_rooms = sorted(
+        [r for r in schedule.rooms if r.building == sel_bldg and int(r.floor) == sel_floor],
+        key=lambda r: r.room_id,
+    )
+    floor_rids = [r.room_id for r in floor_rooms]
+    live_by_room = {
+        r.room_id: cmap.evaluate_room_live_status(schedule, c_store, r.room_id, target_date, target_min, special_events=special_events)
+        for r in floor_rooms
+    }
+    counts = {k: sum(1 for info in live_by_room.values() if info["status"] == k) for k in cmap.ROOM_LIVE_STATUSES}
     _metric_row([
-        ("Rooms on Floor", len(snap)), ("Open", int(counts.get("available", 0))),
-        ("Class in Session", int(counts.get("occupied", 0))), ("Needs a Teacher", int(counts.get("unstaffed", 0))),
-        ("Room Problem", int(counts.get("conflict", 0))),
+        ("Rooms on Floor", len(floor_rooms)),
+        ("Empty (Green)", counts["empty"]),
+        ("Class in Session (Red)", counts["in_class"]),
+        ("Ends < 15 min (Amber)", counts["ending_soon"]),
+        ("Locked / Closed (Gray)", counts["locked"]),
     ])
 
-    floor_rids = snap["room_id"].tolist() if not snap.empty else []
     o1, o2 = st.columns(2)
     insp_all = o1.checkbox("Let me inspect rooms in any building or floor", value=False, key="fp_inspect_all_campus")
     use_custom = o2.checkbox("Show my Custom Floor Plan drawing", value=False, key="fp_use_custom_overlay")
     insp_opts = maps.room_ids if insp_all else (floor_rids or maps.room_ids)
     _ensure_option("fp_inspected_room", insp_opts)
-    insp_id = st.selectbox("Choose a Room to Highlight & Inspect", options=insp_opts, format_func=maps.fmt_room, key="fp_inspected_room")
 
-    swatches = "".join(
-        f"<span><span style='display:inline-block;width:13px;height:13px;border-radius:3px;background:{col};margin-right:6px;vertical-align:middle;'></span>{lbl}</span>"
-        for col, lbl in (("#22C55E", "Green = Open"), ("#3B82F6", "Blue = Class in Session"), ("#F59E0B", "Orange = Needs a Teacher"), ("#EF4444", "Red = Room Problem"))
-    )
-    st.markdown(f"<div style='display:flex;flex-wrap:wrap;gap:18px;align-items:center;padding:10px 14px;margin:4px 0 10px;border-radius:8px;background:rgba(148,163,184,0.14);font-size:15.5px;font-weight:600;'>{swatches}</div>", unsafe_allow_html=True)
-
-    rendered_custom = False
-    if use_custom:
-        fp_state = _ensure_floorplan_editor_state(schedule)
-        cb = next((b for b in fp_state.plan.buildings if b.building_id == sel_bldg), None)
+    # Resolve SVG floor layout (custom drawing when opted in, otherwise auto-seeded campus SVG layout)
+    fp_state = _ensure_floorplan_editor_state(schedule)
+    seeded_plan = fpe.seed_floorplan_from_schedule(schedule)
+    active_plan = fp_state.plan if use_custom else seeded_plan
+    cb = next((b for b in active_plan.buildings if b.building_id == sel_bldg), None)
+    cf = next((fl for fl in cb.floors if int(fl.floor_number) == sel_floor), None) if cb else None
+    if cf is None and use_custom:
+        st.caption(f"Your custom floor plan does not include {sel_bldg} Floor {sel_floor}; showing the standard SVG floor plan.")
+        cb = next((b for b in seeded_plan.buildings if b.building_id == sel_bldg), None)
         cf = next((fl for fl in cb.floors if int(fl.floor_number) == sel_floor), None) if cb else None
-        if cf is not None:
-            matched = next((r.item_id for r in cf.rooms if r.linked_room_id == insp_id), None)
-            _chart(fpe.build_custom_floorplan_preview_figure(fp_state.plan, building_id=sel_bldg, floor_number=sel_floor, schedule=schedule, day=sel_day, hour=sel_hour, selected_item_id=matched), key="fp_custom_overlay_chart")
-            rendered_custom = True
-        else:
-            st.caption(f"Your custom floor plan does not include {sel_bldg} Floor {sel_floor}; showing the standard map instead.")
-    if not rendered_custom:
-        _chart(fp.build_floor_plan_figure(schedule, building=sel_bldg, floor=sel_floor, day=sel_day, hour=sel_hour, selected_room_id=insp_id if insp_id in floor_rids else None))
 
-    flagged = snap[snap["has_conflict"] | snap["has_unstaffed"]] if not snap.empty else pd.DataFrame()
-    slot_txt = f"{sel_day} {ux.format_time_range_12h(sel_hour, sel_hour + 1)}"
-    if not flagged.empty:
-        st.error(f"{len(flagged)} room(s) on {sel_bldg} Floor {sel_floor} have a conflict or missing teacher on {slot_txt}.")
-        adf = flagged[["room_id", "status", "room_type", "enrolled_count", "capacity", "conflict_categories", "details"]].copy()
-        adf["conflict_categories"] = adf["conflict_categories"].apply(lambda cs: ", ".join(cs) if cs else "-")
-        st.dataframe(adf, width="stretch", hide_index=True)
-    else:
-        st.success(f"All rooms on {sel_bldg} Floor {sel_floor} look good on {slot_txt}.")
+    insp_id = st.session_state.get("fp_inspected_room", insp_opts[0])
+    if cf is not None:
+        overlays = cmap.build_campus_svg_overlays(schedule, c_store, cf, target_date, target_min, special_events=special_events)
+        matched_item_id = next((r.item_id for r in cf.rooms if (r.linked_room_id or r.name) == insp_id), None)
+        svg_evt = fpe.render_floorplan_canvas(
+            floor_layout=cf,
+            selected_id=matched_item_id,
+            preview_statuses=overlays,
+            dark_mode=dark_mode,
+            read_only=True,
+            palette_mode="campus_live",
+            key=f"cm_live_svg_{sel_bldg}_{sel_floor}_{'custom' if use_custom else 'std'}",
+        )
+        if isinstance(svg_evt, dict) and svg_evt.get("action") == "select":
+            eid = svg_evt.get("event_id")
+            clicked_rid = svg_evt.get("room_id")
+            if isinstance(eid, str) and eid and eid != st.session_state.get("cm_last_svg_event_id") and clicked_rid in maps.rooms:
+                st.session_state["cm_last_svg_event_id"] = eid
+                st.session_state["fp_inspected_room"] = clicked_rid
+                st.rerun()
 
+    insp_id = st.selectbox("Choose a Classroom to Inspect", options=insp_opts, format_func=maps.fmt_room, key="fp_inspected_room")
+    room_info = cmap.evaluate_room_live_status(schedule, c_store, insp_id, target_date, target_min, special_events=special_events)
+
+    # Classroom Schedule Panel (Day tab + Week tab + Capacity/Equipment + Door QR + Request Classroom)
     st.divider()
-    insp_col, find_col = st.columns(2)
-    with insp_col:
-        st.markdown(f"#### Classroom Schedule — Room {insp_id} ({sel_day})")
-        r_sum, d_df = fp.inspect_room_daily_schedule(schedule, insp_id, sel_day)
-        st.caption(f"{r_sum['building']}, Floor {r_sum['floor']} | {'Lab' if r_sum['is_lab'] else 'Classroom'} | Seats {r_sum['capacity']}")
-        _metric_row([("Classes Today", r_sum["total_sections_today"]), ("Room Problems", r_sum["conflict_count"]), ("Needs a Teacher", r_sum["unstaffed_count"])])
-        if d_df.empty:
-            st.info(f"Room {insp_id} is open all day on {sel_day}.")
-        else:
-            disp = d_df.copy()
-            disp["Time"] = disp.apply(lambda r: ux.format_time_range_12h(int(r["start_hour"]), int(r["end_hour"])), axis=1)
-            disp["Teacher"] = disp.apply(lambda r: f"{r['instructor_name']} ({'Active' if r['instructor_active'] else 'Inactive'})", axis=1)
-            disp["Status"] = disp["issues"].apply(lambda xs: ", ".join(xs) if xs else "All Good")
-            st.dataframe(disp[["Time", "course_id", "Teacher", "enrolled_count", "capacity", "is_pinned", "Status"]].rename(columns={"course_id": "Course", "enrolled_count": "Students", "capacity": "Seats", "is_pinned": "Locked"}), width="stretch", hide_index=True)
+    panel_l, panel_r = st.columns([3.2, 1.6])
+    with panel_l:
+        st.markdown(f"#### Classroom Schedule Panel — Room {insp_id}")
+        st_s = cmap.CAMPUS_LIVE_STYLES[room_info["status"]]
+        p_bg = st_s["dark_fill"] if dark_mode else st_s["fill"]
+        p_fg = st_s["dark_text"] if dark_mode else st_s["color"]
+        p_bd = st_s["dark_border"] if dark_mode else st_s["border"]
+        st.markdown(
+            f"<div style='padding:11px 14px;border-radius:10px;border:1.5px solid {p_bd};background:{p_bg};margin-bottom:10px;'>"
+            f"<div style='font-size:15.5px;font-weight:800;color:{p_fg};'>{html.escape(st_s['label'])} · {target_date.strftime('%a %b %d')} at {tav.format_minutes_12h(target_min)}</div>"
+            f"<div style='font-size:14.5px;font-weight:600;color:{p_fg};margin-top:2px;'>{html.escape(room_info['headline'])}</div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+        eq_pills = "".join(
+            f"<span style='display:inline-block;padding:3px 10px;margin:0 6px 6px 0;border-radius:999px;font-size:13px;font-weight:600;"
+            f"background:{'#1D3557' if dark_mode else '#EBF1F8'};color:{'#CBD5E1' if dark_mode else '#1B365D'};border:1px solid {'#334E73' if dark_mode else '#C8D8EC'};'>"
+            f"{html.escape(eq)}</span>"
+            for eq in room_info["equipment"]
+        )
+        st.markdown(
+            f"**Location:** {room_info['building']}, Floor {room_info['floor']} · **Type:** {'Lab' if room_info['is_lab'] else 'Classroom'} · **Seat Capacity:** {room_info['capacity']}<br>"
+            f"**Available Equipment:** {eq_pills or 'None listed'}",
+            unsafe_allow_html=True,
+        )
+        day_tab, week_tab = st.tabs(["Day", "Week"])
+        with day_tab:
+            st.markdown(
+                cmap.build_room_schedule_grid_html(
+                    schedule, c_store, insp_id, view_mode="Daily", selected_date=target_date,
+                    target_min=target_min, dark_mode=dark_mode, light_tint=light_tint, special_events=special_events,
+                ),
+                unsafe_allow_html=True,
+            )
+        with week_tab:
+            st.markdown(
+                cmap.build_room_schedule_grid_html(
+                    schedule, c_store, insp_id, view_mode="Weekly", selected_date=target_date,
+                    target_min=target_min, dark_mode=dark_mode, light_tint=light_tint, special_events=special_events,
+                ),
+                unsafe_allow_html=True,
+            )
 
-    with find_col:
-        st.markdown("#### Find an Open Room")
-        fc1, fc2, fc3 = st.columns(3)
-        f_day = fc1.selectbox("Day", options=list(DAYS), index=list(DAYS).index(sel_day), key="finder_day")
-        f_st = int(fc2.selectbox("Start Time", options=list(HOURS), index=list(HOURS).index(sel_hour), format_func=ux.format_hour_12h, key="finder_start"))
-        f_en = int(fc3.selectbox("End Time", options=list(range(f_st + 1, HOURS[-1] + 2)), index=0, format_func=ux.format_hour_12h, key="finder_end"))
-        fc4, fc5, fc6 = st.columns(3)
-        f_cap = int(fc4.number_input("Minimum Seats", min_value=1, max_value=300, value=25, step=5, key="finder_cap"))
-        f_bldg = fc5.selectbox("Building", options=["All"] + buildings, key="finder_bldg")
-        f_fl = fc6.selectbox("Floor", options=["All"] + (bldg_floors[f_bldg] if f_bldg != "All" else sorted({f for fs in bldg_floors.values() for f in fs})), key="finder_floor")
-        f_lab = st.checkbox("Must be a Lab room", value=False, key="finder_lab")
-        avail = fp.find_available_rooms(schedule, day=f_day, start_hour=f_st, end_hour=f_en, min_capacity=f_cap, requires_lab=bool(f_lab), building=None if f_bldg == "All" else f_bldg, floor=None if f_fl == "All" else int(f_fl))
-        st.caption(f"Found {len(avail)} open room(s) on {f_day} {ux.format_time_range_12h(f_st, f_en)}.")
-        if avail.empty:
-            st.warning("No open rooms match your filters for that time.")
-        else:
-            st.dataframe(avail, width="stretch", hide_index=True)
+    with panel_r:
+        st.markdown("#### Actions & Door QR")
+        if st.button("Request Classroom", key=f"cm_request_room_btn_{insp_id}", type="primary", width="stretch"):
+            def_req = maps.instructors[viewer_inst_id].name if (role == "Teacher" and viewer_inst_id in maps.instructors) else ("Administrator" if role == "Administrator" else "Student")
+            _show_classroom_request_dialog(wb_state, insp_id, target_date, target_min, role, def_req)
 
+        st.markdown("##### Classroom Door QR Code")
+        base_url = c_store.base_url
+        if role == "Administrator":
+            edited_base = st.text_input("Campus Map Base URL", value=c_store.base_url, key="cm_qr_base_url")
+            if edited_base.strip() and edited_base.strip() != c_store.base_url:
+                c_store.base_url = edited_base.strip()
+                base_url = c_store.base_url
+        deep_link = qrc.build_room_deep_link(insp_id, base_url=base_url)
+        qr_svg = qrc.render_qr_svg(deep_link, module_px=5, border_modules=3)
+        st.markdown(
+            f"<div style='text-align:center;padding:12px;border-radius:12px;background:#FFFFFF;border:1.5px solid #CBD5E1;margin:6px 0;'>"
+            f"{qr_svg}<div style='font-size:12px;color:#334E73;margin-top:6px;word-break:break-all;font-family:monospace;'>{html.escape(deep_link)}</div></div>",
+            unsafe_allow_html=True,
+        )
+        door_sign_html = qrc.build_printable_door_sign_html(
+            insp_id, building=room_info["building"], floor=room_info["floor"],
+            capacity=room_info["capacity"], is_lab=room_info["is_lab"],
+            equipment=room_info["equipment"], deep_link_url=deep_link,
+        )
+        st.download_button(
+            "Download Printable Door QR Sign",
+            data=door_sign_html,
+            file_name=f"door_qr_{insp_id}.html",
+            mime="text/html",
+            key=f"cm_dl_door_qr_{insp_id}",
+            width="stretch",
+        )
+
+    # Empty Classroom Filter (capacity, equipment, time)
     st.divider()
-    st.markdown("#### Floor Plan Before vs After Automatic Fixing")
-    if wb_state.last_opt_result is None or wb_state.last_before_clean is None:
-        st.info("Click **Fix All Problems Automatically** at the top of the page to compare Before vs After 2D floor plans.")
+    st.markdown("#### Find an Empty Classroom (by Seats, Equipment & Time)")
+    fc1, fc2, fc3, fc4 = st.columns([1.3, 1.3, 1.3, 1.5])
+    f_date = fc1.date_input("Date", value=target_date, key="finder_date")
+    f_slots = list(range(HOURS[0] * 60, (HOURS[-1] + 1) * 60 + 1, 30))
+    def_fs = min(f_slots[:-1], key=lambda v: abs(v - target_min))
+    f_s_min = int(fc2.selectbox("Start Time", options=f_slots[:-1], index=f_slots[:-1].index(def_fs), format_func=tav.format_minutes_12h, key="finder_start_min"))
+    f_e_opts = [v for v in f_slots if v > f_s_min]
+    f_e_min = int(fc3.selectbox("End Time", options=f_e_opts, index=min(1, len(f_e_opts) - 1), format_func=tav.format_minutes_12h, key="finder_end_min"))
+    f_cap = int(fc4.number_input("Minimum Seats", min_value=1, max_value=300, value=25, step=5, key="finder_cap"))
+
+    fe1, fe2, fe3 = st.columns([2.6, 1.2, 1.2])
+    f_eq = fe1.multiselect("Required Equipment", options=list(cmap.STANDARD_EQUIPMENT), default=[], key="finder_equipment")
+    f_bldg = fe2.selectbox("Building", options=["All"] + buildings, key="finder_bldg")
+    f_fl = fe3.selectbox("Floor", options=["All"] + (bldg_floors[f_bldg] if f_bldg != "All" else sorted({f for fs in bldg_floors.values() for f in fs})), key="finder_floor")
+    avail = cmap.filter_empty_classrooms(
+        schedule, c_store, target_date=f_date, start_min=f_s_min, end_min=f_e_min,
+        min_capacity=f_cap, required_equipment=f_eq,
+        building=None if f_bldg == "All" else f_bldg, floor=None if f_fl == "All" else int(f_fl),
+        special_events=special_events,
+    )
+    st.caption(f"Found {len(avail)} empty unlocked classroom(s) on {f_date.isoformat()} ({tav.format_minutes_12h(f_s_min)} - {tav.format_minutes_12h(f_e_min)}).")
+    if avail.empty:
+        st.warning("No empty rooms match your capacity, equipment, and time filters.")
     else:
-        b_s, a_s = wb_state.last_before_clean, wb_state.last_opt_result.optimized_schedule
-        csum, cdf = fp.compare_floor_plans_before_after(b_s, a_s, building=sel_bldg, floor=sel_floor, day=sel_day, hour=sel_hour)
-        cs1, cs2, cs3, cs4 = st.columns(4)
-        cs1.metric("Room Changes", csum["moved_room_count"])
-        cs2.metric("Time Changes", csum["moved_slot_count"])
-        cs3.metric("Rooms with Problems", csum["after_conflict_rooms"], delta=csum["after_conflict_rooms"] - csum["before_conflict_rooms"], delta_color="inverse")
-        cs4.metric("Rooms Needing a Teacher", csum["after_unstaffed_rooms"], delta=csum["after_unstaffed_rooms"] - csum["before_unstaffed_rooms"], delta_color="inverse")
-        for col, lbl, sch in zip(st.columns(2), ("**Before Automatic Fixing**", "**After Automatic Fixing**"), (b_s, a_s)):
-            with col:
-                st.markdown(lbl)
-                _chart(fp.build_floor_plan_figure(sch, building=sel_bldg, floor=sel_floor, day=sel_day, hour=sel_hour))
-        if cdf.empty:
-            st.caption("No classes were in this floor at the selected day and time before or after.")
-        else:
-            st.dataframe(cdf, width="stretch", hide_index=True)
+        st.dataframe(avail.rename(columns={"room_id": "Room", "building": "Building", "floor": "Floor", "capacity": "Seats", "room_type": "Type", "equipment": "Equipment", "next_class": "Next Class"}), width="stretch", hide_index=True)
+
+    # Classroom Requests Queue
+    st.divider()
+    st.markdown("#### Classroom Requests")
+    if not c_store.classroom_requests:
+        st.caption("No classroom requests yet. Click **Request Classroom** in the classroom panel to submit one.")
+    else:
+        for req in reversed(c_store.classroom_requests):
+            rng = f"{tav.format_minutes_12h(req.start_min)} - {tav.format_minutes_12h(req.end_min)}"
+            rc1, rc2, rc3 = st.columns([4.0, 1.0, 1.0])
+            rc1.markdown(f"**{req.request_id}** [{req.status.upper()}] — Room `{req.room_id}` on `{req.event_date}` ({rng}) · **{req.title}** ({req.purpose_kind.title()} by {req.requester_name})")
+            if role == "Administrator" and req.status == "pending":
+                if rc2.button("Approve", key=f"cm_approve_{req.request_id}", type="primary", width="stretch"):
+                    try:
+                        ns, _ = cmap.decide_classroom_request(schedule, c_store, req.request_id, approve=True, special_events=special_events)
+                        st.session_state["campus_ops_store"] = ns
+                        _flash_and_rerun("cm_flash", "success", f"Approved {req.request_id} and added a dated daily booking for Room {req.room_id}.")
+                    except ValueError as exc:
+                        st.error(str(exc))
+                if rc3.button("Decline", key=f"cm_decline_{req.request_id}", width="stretch"):
+                    ns, _ = cmap.decide_classroom_request(schedule, c_store, req.request_id, approve=False, special_events=special_events)
+                    st.session_state["campus_ops_store"] = ns
+                    _flash_and_rerun("cm_flash", "info", f"Declined classroom request {req.request_id}.")
+
+    # Admin-only room equipment / locks / daily overrides + legacy conflict & Before/After diagnostics
+    if role == "Administrator":
+        with st.expander("Admin: Manage Room Equipment, Locks & Daily Schedule Overrides", expanded=False):
+            c_ops_path = _REPO_ROOT / cmap.DEFAULT_CAMPUS_OPS_PATH
+            sb1, sb2, sb3 = st.columns([1.4, 1.4, 3.2])
+            if sb1.button("Save Campus Ops", key="cm_save_ops_btn", width="stretch"):
+                saved = cmap.save_campus_ops(c_store, c_ops_path)
+                _flash_and_rerun("cm_flash", "success", f"Saved classroom ops data to {saved}.")
+            if sb2.button("Load Saved Ops", key="cm_load_ops_btn", disabled=not c_ops_path.exists(), width="stretch"):
+                st.session_state["campus_ops_store"] = cmap.load_campus_ops(c_ops_path, schedule)
+                _flash_and_rerun("cm_flash", "info", f"Reloaded classroom ops from {c_ops_path}.")
+            sb3.caption("Stored in `data/campus_ops.json`, separate from regular semester schedules.")
+
+            ac1, ac2 = st.columns(2)
+            with ac1:
+                st.markdown(f"##### Room {insp_id} Equipment & Lock Status")
+                cur_eq = c_store.room_equipment.get(insp_id, room_info["equipment"])
+                new_eq = st.multiselect("Available Equipment", options=list(dict.fromkeys([*cmap.STANDARD_EQUIPMENT, *cur_eq])), default=cur_eq, key=f"cm_eq_edit_{insp_id}")
+                if st.button("Update Equipment", key=f"cm_eq_save_{insp_id}"):
+                    st.session_state["campus_ops_store"] = cmap.set_room_equipment(c_store, insp_id, new_eq)
+                    _flash_and_rerun("cm_flash", "success", f"Updated equipment for Room {insp_id}.")
+                with st.form(f"cm_lock_form_{insp_id}"):
+                    lk_reason = st.selectbox("Mark Room Unavailable (Gray)", options=list(cmap.ROOM_LOCK_REASONS), format_func=lambda k: {"locked": "Locked", "maintenance": "Closed for Maintenance", "restricted": "Restricted Access"}[k])
+                    lk_note = st.text_input("Reason Note", value="Scheduled maintenance")
+                    lk_dated = st.checkbox("Limit to selected date only", value=False)
+                    if st.form_submit_button("Apply Room Lock"):
+                        ns, _ = cmap.set_room_lock(c_store, insp_id, reason=lk_reason, note=lk_note, event_date=target_date if lk_dated else None)
+                        st.session_state["campus_ops_store"] = ns
+                        _flash_and_rerun("cm_flash", "warning", f"Marked Room {insp_id} as {lk_reason}.")
+                if any(lk.room_id == insp_id for lk in c_store.room_locks):
+                    if st.button(f"Clear Locks on Room {insp_id}", key=f"cm_clear_lock_{insp_id}"):
+                        st.session_state["campus_ops_store"] = cmap.clear_room_locks(c_store, insp_id)
+                        _flash_and_rerun("cm_flash", "success", f"Cleared lock/maintenance overrides on Room {insp_id}.")
+            with ac2:
+                st.markdown(f"##### Add Daily Schedule Override for Room {insp_id}")
+                with st.form(f"cm_add_daily_ev_{insp_id}"):
+                    de_kind = st.selectbox("Override Type", options=["event", "exam", "class_change"], format_func=lambda k: {"event": "Campus Event", "exam": "Examination", "class_change": "One-Day Classroom Change"}[k])
+                    de_title = st.text_input("Title / Course", value="Midterm Exam")
+                    de_inst = st.text_input("Host / Teacher", value="Proctor")
+                    de_dt = st.date_input("Date", value=target_date)
+                    d_s, d_e = st.columns(2)
+                    de_start = int(d_s.selectbox("Start", options=f_slots[:-1], index=2, format_func=tav.format_minutes_12h))
+                    de_end = int(d_e.selectbox("End", options=f_slots[1:], index=3, format_func=tav.format_minutes_12h))
+                    if st.form_submit_button("Add Daily Override", type="primary"):
+                        try:
+                            ns, created = cmap.add_daily_room_event(
+                                c_store, room_id=insp_id, event_date=de_dt, start_min=de_start, end_min=de_end,
+                                title=de_title, course_code=de_title, instructor_name=de_inst, kind=de_kind,
+                            )
+                            st.session_state["campus_ops_store"] = ns
+                            _flash_and_rerun("cm_flash", "success", f"Added daily override {created.override_id} on {de_dt.isoformat()}.")
+                        except ValueError as exc:
+                            st.error(str(exc))
+
+        with st.expander("Admin: Conflict Alerts & Before / After Auto-Fix Comparison", expanded=False):
+            snap = fp.get_floor_plan_snapshot(schedule, building=sel_bldg, floor=sel_floor, day=sel_day, hour=sel_hour)
+            flagged = snap[snap["has_conflict"] | snap["has_unstaffed"]] if not snap.empty else pd.DataFrame()
+            slot_txt = f"{sel_day} {ux.format_time_range_12h(sel_hour, sel_hour + 1)}"
+            if not flagged.empty:
+                st.error(f"{len(flagged)} room(s) on {sel_bldg} Floor {sel_floor} have a schedule conflict or missing teacher on {slot_txt}.")
+                adf = flagged[["room_id", "status", "room_type", "enrolled_count", "capacity", "conflict_categories", "details"]].copy()
+                adf["conflict_categories"] = adf["conflict_categories"].apply(lambda cs: ", ".join(cs) if cs else "-")
+                st.dataframe(adf, width="stretch", hide_index=True)
+            else:
+                st.success(f"No schedule conflicts or unstaffed rooms on {sel_bldg} Floor {sel_floor} at {slot_txt}.")
+            if wb_state.last_opt_result is None or wb_state.last_before_clean is None:
+                st.info("Click **Fix All Problems** at the top of the page to compare Before vs After floor plans.")
+            else:
+                b_s, a_s = wb_state.last_before_clean, wb_state.last_opt_result.optimized_schedule
+                csum, cdf = fp.compare_floor_plans_before_after(b_s, a_s, building=sel_bldg, floor=sel_floor, day=sel_day, hour=sel_hour)
+                _metric_row([
+                    ("Room Changes", csum["moved_room_count"]),
+                    ("Time Changes", csum["moved_slot_count"]),
+                    ("Rooms with Problems", csum["after_conflict_rooms"]),
+                    ("Rooms Needing Teacher", csum["after_unstaffed_rooms"]),
+                ])
+                for col, lbl, sch in zip(st.columns(2), ("**Before Automatic Fixing**", "**After Automatic Fixing**"), (b_s, a_s)):
+                    with col:
+                        st.markdown(lbl)
+                        _chart(fp.build_floor_plan_figure(sch, building=sel_bldg, floor=sel_floor, day=sel_day, hour=sel_hour))
+                if not cdf.empty:
+                    st.dataframe(cdf, width="stretch", hide_index=True)
 
 # --- Tab 4: Floor Plan Editor ---
 
@@ -1747,18 +2312,25 @@ def _render_home_section(wb_state: WorkbenchState, live: dict[str, Any], time_li
     _render_optimizer_tab(wb_state, time_limit, seed)
 
 
-def _render_schedules_section(wb_state: WorkbenchState) -> None:
-    mode = st.radio("Schedules Mode", list(_SCHEDULES_MODES), key="schedules_mode", horizontal=True, label_visibility="collapsed")
+def _render_schedules_section(wb_state: WorkbenchState, role: str = "Administrator", viewer_inst_id: str | None = None) -> None:
+    modes = list(allowed_schedules_modes_for_role(role))
+    _ensure_option("schedules_mode", modes)
+    mode = st.radio("Schedules Mode", modes, key="schedules_mode", horizontal=True, label_visibility="collapsed")
     if mode == "Calendar View":
         _render_calendar_tab(wb_state)
+        return
+    if mode == "Teacher Availability":
+        _render_teacher_availability_view(wb_state, role, viewer_inst_id)
         return
     maps = _schedule_maps(wb_state.working_schedule)
     {"Manage Classes": _render_mb_classes_subtab, "Manage Students": _render_mb_students_subtab, "Manage Teachers": _render_mb_teachers_subtab}[mode](wb_state, maps)
     _render_recent_changes_expander(wb_state)
 
-def _render_campus_map_section(wb_state: WorkbenchState) -> None:
+def _render_campus_map_section(wb_state: WorkbenchState, role: str = "Administrator", viewer_inst_id: str | None = None) -> None:
     schedule = wb_state.working_schedule
-    map_mode = st.radio("Campus Map Mode", list(_CAMPUS_MAP_MODES), key="campus_map_mode", horizontal=True, label_visibility="collapsed")
+    map_modes = list(allowed_campus_map_modes_for_role(role))
+    _ensure_option("campus_map_mode", map_modes)
+    map_mode = st.radio("Campus Map Mode", map_modes, key="campus_map_mode", horizontal=True, label_visibility="collapsed")
     bldg_floors = fp.list_buildings_and_floors(schedule)
     fp_state = _ensure_floorplan_editor_state(schedule) if map_mode == "Edit Floor Layout" else None
 
@@ -1771,8 +2343,14 @@ def _render_campus_map_section(wb_state: WorkbenchState) -> None:
                 st.session_state["fp_floor"] = tf
         if focus.get("day") in DAYS:
             st.session_state["fp_day"] = focus["day"]
+        if focus.get("event_date"):
+            try:
+                st.session_state["fp_date"] = date.fromisoformat(str(focus["event_date"]))
+            except ValueError:
+                pass
         if focus.get("hour") is not None and int(focus["hour"]) in HOURS:
             st.session_state["fp_hour"] = int(focus["hour"])
+            st.session_state["fp_time_min"] = int(focus.get("time_min", int(focus["hour"]) * 60))
         if focus.get("room_id") in {r.room_id for r in schedule.rooms}:
             st.session_state["fp_inspected_room"] = focus["room_id"]
         st.session_state["fp_applied_focus_target"] = copy.deepcopy(focus)
@@ -1785,7 +2363,7 @@ def _render_campus_map_section(wb_state: WorkbenchState) -> None:
     bldg_ids = list(bldg_floors) if is_live else list(bldg_map)
     sel_bldg: str | None = None
     sel_floor: int | None = None
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4 = st.columns([1.3, 1.1, 1.4, 2.2])
     if bldg_ids:
         _ensure_option("fp_building", bldg_ids)
         fmt_b = (lambda bid: bid) if is_live else (lambda bid: f"{bldg_map[bid].name} ({bid})")
@@ -1798,12 +2376,29 @@ def _render_campus_map_section(wb_state: WorkbenchState) -> None:
             c2.info("No floors yet.")
     else:
         c1.info("No buildings yet.")
-    sel_day = c3.selectbox("Day", options=list(DAYS), key="fp_day")
-    sel_hour = int(c4.selectbox("Time", options=list(HOURS), format_func=lambda h: ux.format_time_range_12h(h, h + 1), key="fp_hour"))
-    if is_live and sel_bldg is not None and sel_floor is not None:
-        _render_floor_plan_view(wb_state, bldg_floors, sel_bldg, sel_floor, sel_day, sel_hour)
-    elif fp_state is not None:
-        _render_floorplan_editor_view(wb_state, fp_state, sel_bldg, sel_floor, sel_day, sel_hour)
+    sel_day = c3.selectbox("Day of Week", options=list(DAYS), key="fp_day")
+    if is_live:
+        st.session_state.setdefault("fp_time_min", int(st.session_state.get("fp_hour", HOURS[0])) * 60)
+        sel_min = int(c4.select_slider(
+            "Time Slider (5-min steps)",
+            options=list(range(HOURS[0] * 60, (HOURS[-1] + 1) * 60, 5)),
+            format_func=tav.format_minutes_12h,
+            key="fp_time_min",
+        ))
+        sel_hour = min(HOURS[-1], max(HOURS[0], sel_min // 60))
+        st.session_state["fp_hour"] = sel_hour
+        anchor_date = st.session_state.get("fp_date") or _default_weekday_date()
+        sel_date = _date_for_day_in_week(anchor_date, sel_day)
+        st.session_state["fp_date"] = sel_date
+        if sel_bldg is not None and sel_floor is not None:
+            _render_floor_plan_view(
+                wb_state, bldg_floors, sel_bldg, sel_floor, sel_day, sel_hour,
+                sel_min=sel_min, sel_date=sel_date, role=role, viewer_inst_id=viewer_inst_id,
+            )
+    else:
+        sel_hour = int(c4.selectbox("Time", options=list(HOURS), format_func=lambda h: ux.format_time_range_12h(h, h + 1), key="fp_hour"))
+        if fp_state is not None:
+            _render_floorplan_editor_view(wb_state, fp_state, sel_bldg, sel_floor, sel_day, sel_hour)
 
 
 def _render_reports_section(wb_state: WorkbenchState, semesters: list[SemesterSchedule], seed: int) -> None:
@@ -1827,9 +2422,11 @@ def main() -> None:
             if dark_mode
             else str(st.selectbox("Light Surface Tint", list(ux.LIGHT_SURFACE_TINTS), index=0, key="ui_light_tint"))
         )
+        user_role = str(st.selectbox("View As Role", list(tav.USER_ROLES), index=0, key="ui_user_role"))
         st.markdown(ux.get_admin_css(dark_mode, light_tint), unsafe_allow_html=True)
         st.header("Schedule Controls")
         top_sb = st.container()
+        role_slot = st.container()
         adv_exp = st.expander("Advanced / IT Settings", expanded=False)
         with adv_exp:
             data_src = st.radio("Data Source", options=["Saved School Files (data/)", "Generate Test Cohort"], index=0, key="adv_data_source")
@@ -1866,12 +2463,26 @@ def main() -> None:
         st.session_state.setdefault("student_waitlist", [])
         wb_state: WorkbenchState = st.session_state["workbench_state"]
 
+        viewer_inst_id: str | None = None
+        if user_role == "Teacher":
+            active_insts = sorted([i for i in wb_state.working_schedule.instructors if i.is_active], key=lambda i: i.name)
+            inst_opts = [i.instructor_id for i in active_insts]
+            inst_map = {i.instructor_id: i for i in active_insts}
+            if inst_opts:
+                _ensure_option("ui_teacher_profile", inst_opts)
+                viewer_inst_id = role_slot.selectbox(
+                    "My Teacher Profile",
+                    options=inst_opts,
+                    format_func=lambda iid: f"{inst_map[iid].name} ({inst_map[iid].department})",
+                    key="ui_teacher_profile",
+                )
+
         with adv_exp:
             st.divider()
             confirm_rst = st.checkbox("Yes, I am sure I want to erase all my edits and reset to original", value=False, key="confirm_reset_all")
-            reset_clicked = st.button("Reset Everything to Original", key="adv_reset_all_btn", disabled=not confirm_rst, width="stretch")
+            reset_clicked = st.button("Reset Everything to Original", key="adv_reset_all_btn", disabled=(not confirm_rst or user_role != "Administrator"), width="stretch")
 
-    if reset_clicked:
+    if reset_clicked and user_role == "Administrator":
         st.session_state["student_waitlist"] = []
         rs = reset_workbench(wb_state)
         _commit_wb(rs, "info", f"Reset Semester {rs.working_schedule.semester_id} back to its original schedule.")
@@ -1879,38 +2490,67 @@ def main() -> None:
     schedule = wb_state.working_schedule
     live = build_live_status_metrics(schedule)
 
+    # Classroom door QR deep-link (?room=<room_id>) -> open directly on Campus Map
+    raw_qr_room = st.query_params.get("room")
+    if isinstance(raw_qr_room, list):
+        raw_qr_room = raw_qr_room[0] if raw_qr_room else None
+    if raw_qr_room and raw_qr_room != st.session_state.get("_applied_qr_room"):
+        qr_target = apply_room_query_param(schedule, str(raw_qr_room))
+        if qr_target is not None:
+            st.session_state["_applied_qr_room"] = qr_target["room_id"]
+            st.session_state["active_section"] = "Campus Map"
+            st.session_state["campus_map_mode"] = "View Live Schedule"
+            st.session_state["fp_building"] = qr_target["building"]
+            st.session_state["fp_floor"] = int(qr_target["floor"])
+            st.session_state["fp_inspected_room"] = qr_target["room_id"]
+            st.session_state["cm_qr_banner"] = f"Opened Room {qr_target['room_id']} ({qr_target['building']}, Floor {qr_target['floor']}) from classroom door QR link."
+
     st.markdown(
         "<div class='app-navy-header'><div style='font-size:24px;font-weight:800;line-height:1.2;'>School Schedule Manager</div>"
-        "<div style='font-size:14.5px;opacity:0.92;margin-top:2px;'>View schedules, fix conflicts automatically, inspect campus maps, and export reports safely.</div></div>",
+        "<div style='font-size:14.5px;opacity:0.92;margin-top:2px;'>View schedules, teacher availability, interactive campus maps, and automated conflict repair.</div></div>",
         unsafe_allow_html=True,
     )
 
-    hc, sc = live["hard_error_count"], live["soft_error_count"]
-    pill_html = (
-        f"<span class='status-pill pill-red'>{hc} Urgent {'Problem' if hc == 1 else 'Problems'}</span>" if hc > 0 else
-        (f"<span class='status-pill' style='background:#FFFBEB;color:#B45309;border:1px solid #FCD34D;'>{sc} Minor {'Warning' if sc == 1 else 'Warnings'}</span>" if sc > 0 else
-         "<span class='status-pill pill-green'>All Clear · Ready</span>")
-    )
-    s0, a1, a2, a3, a4 = st.columns([2.2, 1.35, 1.05, 1.05, 1.15])
-    s0.markdown(f"<div class='slim-status-bar' style='margin:0;padding:8px 14px;'>{pill_html}<span>Sem {schedule.semester_id}</span></div>", unsafe_allow_html=True)
-    auto_clicked = a1.button("Fix All Problems", key="top_auto_clean_btn", type="primary", width="stretch")
-    undo_clicked = a2.button(f"Undo ({len(wb_state.history)})", key="top_undo_btn", disabled=not wb_state.history, width="stretch")
-    save_clicked = a3.button("Save Work", key="top_save_btn", width="stretch")
-    a4.download_button("Backup JSON", data=json.dumps(schedule.to_dict(), indent=2) + "\n", file_name=f"semester_{schedule.semester_id}_backup.json", mime="application/json", key="top_download_btn", width="stretch")
-    if auto_clicked:
-        _run_and_commit_auto_clean(wb_state, time_limit=time_limit, seed=seed)
-    if undo_clicked:
-        _commit_wb(undo_edit(wb_state), "info", "Undid your last change and restored the previous schedule.")
-    if save_clicked:
-        saved = ed.save_schedule_json(schedule, _REPO_ROOT / "data" / "edited_schedule.json")
-        _flash_and_rerun("workbench_flash", "success", f"Saved your work safely to {saved}. Original school files were not changed.")
+    if user_role == "Administrator":
+        hc, sc = live["hard_error_count"], live["soft_error_count"]
+        pill_html = (
+            f"<span class='status-pill pill-red'>{hc} Urgent {'Problem' if hc == 1 else 'Problems'}</span>" if hc > 0 else
+            (f"<span class='status-pill' style='background:#FFFBEB;color:#B45309;border:1px solid #FCD34D;'>{sc} Minor {'Warning' if sc == 1 else 'Warnings'}</span>" if sc > 0 else
+             "<span class='status-pill pill-green'>All Clear · Ready</span>")
+        )
+        s0, a1, a2, a3, a4 = st.columns([2.2, 1.35, 1.05, 1.05, 1.15])
+        s0.markdown(f"<div class='slim-status-bar' style='margin:0;padding:8px 14px;'>{pill_html}<span>Sem {schedule.semester_id}</span></div>", unsafe_allow_html=True)
+        auto_clicked = a1.button("Fix All Problems", key="top_auto_clean_btn", type="primary", width="stretch")
+        undo_clicked = a2.button(f"Undo ({len(wb_state.history)})", key="top_undo_btn", disabled=not wb_state.history, width="stretch")
+        save_clicked = a3.button("Save Work", key="top_save_btn", width="stretch")
+        a4.download_button("Backup JSON", data=json.dumps(schedule.to_dict(), indent=2) + "\n", file_name=f"semester_{schedule.semester_id}_backup.json", mime="application/json", key="top_download_btn", width="stretch")
+        if auto_clicked:
+            _run_and_commit_auto_clean(wb_state, time_limit=time_limit, seed=seed)
+        if undo_clicked:
+            _commit_wb(undo_edit(wb_state), "info", "Undid your last change and restored the previous schedule.")
+        if save_clicked:
+            saved = ed.save_schedule_json(schedule, _REPO_ROOT / "data" / "edited_schedule.json")
+            _flash_and_rerun("workbench_flash", "success", f"Saved your work safely to {saved}. Original school files were not changed.")
+    else:
+        who = (
+            f"Teacher — {next((i.name for i in schedule.instructors if i.instructor_id == viewer_inst_id), viewer_inst_id)}"
+            if user_role == "Teacher" and viewer_inst_id
+            else user_role
+        )
+        st.markdown(
+            f"<div class='slim-status-bar'><span class='status-pill pill-navy'>{html.escape(who)}</span>"
+            f"<span>Semester {schedule.semester_id} · Role-filtered view active</span></div>",
+            unsafe_allow_html=True,
+        )
 
     _flash_banner("workbench_flash")
-    active_section = st.radio("Section", list(ux.NAV_SECTIONS), key="active_section", horizontal=True, label_visibility="collapsed")
+    nav_sections = list(allowed_sections_for_role(user_role))
+    _ensure_option("active_section", nav_sections)
+    active_section = st.radio("Section", nav_sections, key="active_section", horizontal=True, label_visibility="collapsed")
     {
         "Home & Fix": lambda: _render_home_section(wb_state, live, time_limit, seed),
-        "Schedules": lambda: _render_schedules_section(wb_state),
-        "Campus Map": lambda: _render_campus_map_section(wb_state),
+        "Schedules": lambda: _render_schedules_section(wb_state, user_role, viewer_inst_id),
+        "Campus Map": lambda: _render_campus_map_section(wb_state, user_role, viewer_inst_id),
         "Reports & Export": lambda: _render_reports_section(wb_state, semesters, seed),
     }[active_section]()
 

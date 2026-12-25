@@ -1213,3 +1213,65 @@ def test_dashboard_dark_mode_toggle_and_chart_sync() -> None:
     at.radio(key="active_section").set_value("Schedules").run()
     at.button(key="cal_open_popup_btn").click().run()
     assert len(at.exception) == 0
+
+
+def test_dashboard_roles_teacher_availability_and_live_campus_map() -> None:
+    from streamlit.testing.v1 import AppTest
+
+    from src.dashboard import (
+        allowed_campus_map_modes_for_role,
+        allowed_schedules_modes_for_role,
+        allowed_sections_for_role,
+        apply_room_query_param,
+    )
+
+    before_hashes = _snapshot_data_json_hashes()
+
+    assert allowed_sections_for_role("Administrator") == ("Home & Fix", "Schedules", "Campus Map", "Reports & Export")
+    assert allowed_sections_for_role("Teacher") == ("Schedules", "Campus Map")
+    assert allowed_sections_for_role("Student") == ("Schedules", "Campus Map")
+    assert "Teacher Availability" in allowed_schedules_modes_for_role("Administrator")
+    assert allowed_schedules_modes_for_role("Student") == ("Calendar View", "Teacher Availability")
+    assert allowed_campus_map_modes_for_role("Student") == ("View Live Schedule",)
+
+    at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=45)
+    at.run()
+    assert len(at.exception) == 0
+    assert at.session_state["ui_user_role"] == "Administrator"
+
+    sched = at.session_state["workbench_state"].working_schedule
+    first_room = sched.rooms[0]
+    assert apply_room_query_param(sched, first_room.room_id) == {
+        "room_id": first_room.room_id,
+        "building": first_room.building,
+        "floor": int(first_room.floor),
+    }
+
+    # Admin visits Teacher Availability and Live Campus Map.
+    at.radio(key="active_section").set_value("Schedules").run()
+    at.radio(key="schedules_mode").set_value("Teacher Availability").run()
+    assert len(at.exception) == 0
+    assert "teacher_ops_store" in at.session_state
+
+    at.radio(key="active_section").set_value("Campus Map").run()
+    assert len(at.exception) == 0
+    assert "campus_ops_store" in at.session_state
+
+    # Switch to Teacher role: restricted to Schedules + Campus Map and shows teacher profile picker.
+    at.selectbox(key="ui_user_role").set_value("Teacher").run()
+    assert len(at.exception) == 0
+    assert list(at.radio(key="active_section").options) == ["Schedules", "Campus Map"]
+    assert "ui_teacher_profile" in at.session_state
+    at.radio(key="active_section").set_value("Schedules").run()
+    at.radio(key="schedules_mode").set_value("Teacher Availability").run()
+    assert len(at.exception) == 0
+
+    # Switch to Student role: read-only Schedules (Calendar + Teacher Availability) & Live Campus Map.
+    at.selectbox(key="ui_user_role").set_value("Student").run()
+    assert len(at.exception) == 0
+    assert list(at.radio(key="active_section").options) == ["Schedules", "Campus Map"]
+    at.radio(key="active_section").set_value("Campus Map").run()
+    assert len(at.exception) == 0
+    assert list(at.radio(key="campus_map_mode").options) == ["View Live Schedule"]
+
+    assert _snapshot_data_json_hashes() == before_hashes

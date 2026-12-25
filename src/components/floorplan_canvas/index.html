@@ -23,6 +23,8 @@
     .canvas-shell { position: relative; width: 100%; background: #ffffff; padding: 10px; }
     svg#floorplan-svg { display: block; width: 100%; height: auto; max-height: 560px; border: 1.5px solid var(--navy); border-radius: 6px; background: #ffffff; touch-action: none; }
     .draggable { cursor: grab; }
+    .draggable.readonly-room { cursor: pointer; }
+    .draggable.readonly-room:hover { filter: brightness(0.96); }
     .draggable.dragging { cursor: grabbing; opacity: 0.94; filter: url(#drag-shadow); }
     .resize-handle { cursor: nwse-resize; }
     .item-label, .item-sublabel { pointer-events: none; text-anchor: middle; dominant-baseline: central; }
@@ -69,7 +71,12 @@
       const SVG_NS = "http://www.w3.org/2000/svg";
       const PALETTES = {
         light: {
-          status: { available: { fill: "#DCFCE7", stroke: "#15803D" }, occupied: { fill: "#DBEAFE", stroke: "#1B365D" }, unstaffed: { fill: "#FEF3C7", stroke: "#B45309" }, conflict: { fill: "#FEE2E2", stroke: "#B91C1C" } },
+          status: {
+            available: { fill: "#DCFCE7", stroke: "#15803D" }, occupied: { fill: "#DBEAFE", stroke: "#1B365D" },
+            unstaffed: { fill: "#FEF3C7", stroke: "#B45309" }, conflict: { fill: "#FEE2E2", stroke: "#B91C1C" },
+            empty: { fill: "#DCFCE7", stroke: "#15803D" }, in_class: { fill: "#FEE2E2", stroke: "#B91C1C" },
+            ending_soon: { fill: "#FEF3C7", stroke: "#B45309" }, locked: { fill: "#E2E8F0", stroke: "#475569" }
+          },
           room: { lecture: { fill: "#DBEAFE", stroke: "#1B365D" }, lab: { fill: "#DCFCE7", stroke: "#15803D" }, seminar: { fill: "#FEF3C7", stroke: "#B45309" }, office: { fill: "#F5F3FF", stroke: "#7C3AED" } },
           visual: { fill: "#F1F5F9", stroke: "#475569" },
           fixture: { corridor: { fill: "#E2E8F0", stroke: "#64748B", glyph: "=" }, entrance: { fill: "#FEF3C7", stroke: "#B45309", glyph: "IN" }, stairs: { fill: "#EDE9FE", stroke: "#7C3AED", glyph: "ST" }, elevator: { fill: "#E0F2FE", stroke: "#0284C7", glyph: "EL" } },
@@ -77,7 +84,12 @@
           guideStroke: "#1B365D", ghostFill: "rgba(27, 54, 93, 0.12)", badgeFill: "#1B365D", badgeStroke: "#FFFFFF", badgeText: "#FFFFFF"
         },
         dark: {
-          status: { available: { fill: "#12352A", stroke: "#34D399" }, occupied: { fill: "#172E52", stroke: "#60A5FA" }, unstaffed: { fill: "#3B2A14", stroke: "#FBBF24" }, conflict: { fill: "#451A1A", stroke: "#EF4444" } },
+          status: {
+            available: { fill: "#12352A", stroke: "#34D399" }, occupied: { fill: "#172E52", stroke: "#60A5FA" },
+            unstaffed: { fill: "#3B2A14", stroke: "#FBBF24" }, conflict: { fill: "#451A1A", stroke: "#EF4444" },
+            empty: { fill: "#12352A", stroke: "#34D399" }, in_class: { fill: "#451A1A", stroke: "#EF4444" },
+            ending_soon: { fill: "#3B2A14", stroke: "#FBBF24" }, locked: { fill: "#1E293B", stroke: "#94A3B8" }
+          },
           room: { lecture: { fill: "#172E52", stroke: "#60A5FA" }, lab: { fill: "#12352A", stroke: "#34D399" }, seminar: { fill: "#3B2A14", stroke: "#FBBF24" }, office: { fill: "#271F4A", stroke: "#A78BFA" } },
           visual: { fill: "#182942", stroke: "#94A3B8" },
           fixture: { corridor: { fill: "#182942", stroke: "#94A3B8", glyph: "=" }, entrance: { fill: "#3B2A14", stroke: "#FBBF24", glyph: "IN" }, stairs: { fill: "#271F4A", stroke: "#A78BFA", glyph: "ST" }, elevator: { fill: "#13324D", stroke: "#38BDF8", glyph: "EL" } },
@@ -92,15 +104,18 @@
 
       const state = {
         floorLayout: { floor_number: 1, width: 120, height: 80, grid_size: 5, rooms: [], fixtures: [] },
-        selectedId: null, previewStatuses: {}, snapEnabled: true, darkMode: false
+        selectedId: null, previewStatuses: {}, snapEnabled: true, darkMode: false, readOnly: false, paletteMode: "editor"
       };
       const pal = () => (state.darkMode ? PALETTES.dark : PALETTES.light);
       function renderLegend() {
         const p = pal(), s = p.status, f = p.fixture;
-        legendEl.innerHTML = [
-          ["Available", s.available], ["Occupied", s.occupied], ["Unstaffed", s.unstaffed], ["Conflict", s.conflict],
-          ["Visual Only", p.visual, 1], ["Corridor", f.corridor], ["Entrance", f.entrance], ["Stairs", f.stairs], ["Elevator", f.elevator]
-        ].map(([l, st, d]) => '<span class="legend-item"><span class="swatch' + (d ? " dashed" : "") + '" style="background:' + st.fill + ";color:" + st.stroke + ';"></span>' + l + "</span>").join("");
+        const items = state.paletteMode === "campus_live"
+          ? [["Empty", s.empty], ["Class in Session", s.in_class], ["Ends in < 15 min", s.ending_soon], ["Locked / Maintenance / Restricted", s.locked]]
+          : [
+              ["Available", s.available], ["Occupied", s.occupied], ["Unstaffed", s.unstaffed], ["Conflict", s.conflict],
+              ["Visual Only", p.visual, 1], ["Corridor", f.corridor], ["Entrance", f.entrance], ["Stairs", f.stairs], ["Elevator", f.elevator]
+            ];
+        legendEl.innerHTML = items.map(([l, st, d]) => '<span class="legend-item"><span class="swatch' + (d ? " dashed" : "") + '" style="background:' + st.fill + ";color:" + st.stroke + ';"></span>' + l + "</span>").join("");
       }
       let eventCounter = 0, dragSession = null, pendingRenderArgs = null, optimisticCommit = null, lastSentHeight = 0;
 
@@ -171,13 +186,17 @@
         const ov = statuses[room.item_id] || (room.linked_room_id ? statuses[room.linked_room_id] : null);
         if (ov) {
           const st = p.status[ov.status] || {};
+          const sub = ov.sublabel
+            ? ov.sublabel
+            : (ov.course_ids && ov.course_ids.length
+              ? ov.course_ids.join("/") + " (" + ov.enrolled_count + "/" + ov.capacity + ")"
+              : "Cap " + room.capacity + " (" + (ov.label || ov.status || "Linked") + ")");
           return {
             fill: state.darkMode ? (st.fill || p.status.occupied.fill) : (ov.fill || st.fill || p.status.occupied.fill),
             stroke: state.darkMode ? (st.stroke || p.status.occupied.stroke) : (ov.color || st.stroke || p.status.occupied.stroke),
             dashed: false,
-            sublabel: ov.course_ids && ov.course_ids.length
-              ? ov.course_ids.join("/") + " (" + ov.enrolled_count + "/" + ov.capacity + ")"
-              : "Cap " + room.capacity + " (" + (ov.label || ov.status || "Linked") + ")"
+            sublabel: sub,
+            headline: ov.headline || ""
           };
         }
         const sub = (room.room_type || "room") + " | " + room.capacity;
@@ -231,13 +250,27 @@
         const x = Number(item.x) || 0, y = Number(item.y) || 0;
         const w = Math.max(1, Number(item.width) || defW), h = Math.max(1, Number(item.height) || defH);
         const rot = Number(item.rotation) || 0, cx = x + w / 2, cy = y + h / 2, isSel = state.selectedId === id;
-        const g = svgElCreate("g", { class: "draggable", "data-kind": kind, "data-id": id });
+        const g = svgElCreate("g", { class: state.readOnly ? (kind === "room" ? "draggable readonly-room" : "") : "draggable", "data-kind": kind, "data-id": id });
+        if (style.headline) g.appendChild(svgElCreate("title", null, (item.name || id) + ": " + style.headline));
         const sg = svgElCreate("g", rot ? { transform: "rotate(" + rot + " " + cx + " " + cy + ")" } : null);
         if (isSel) sg.appendChild(svgElCreate("rect", { x, y, width: w, height: h, rx, fill: "none", stroke: p.selHalo, "stroke-width": 2.3 }));
         const rectAttrs = { x, y, width: w, height: h, rx, fill: style.fill, stroke: isSel ? p.selStroke : style.stroke, "stroke-width": isSel ? 1.15 : baseStroke };
         if (style.dashed && !isSel) rectAttrs["stroke-dasharray"] = "1.4 0.9";
         sg.appendChild(svgElCreate("rect", rectAttrs));
         decorate(g, sg, x, y, w, h, cx, cy);
+        if (state.readOnly) {
+          if (kind === "room") {
+            g.addEventListener("click", (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              state.selectedId = id;
+              renderCanvas();
+              setReadout((item.name || id) + (style.headline ? " — " + style.headline : ""), true);
+              emitValue({ event_id: nextEventId(), action: "select", kind: "room", id, room_id: item.linked_room_id || item.name || id });
+            });
+          }
+          return g;
+        }
         if (isSel) {
           const handleSize = Math.max(2.6, Math.min(4.0, Math.min(w, h) * 0.36));
           const handle = svgElCreate("rect", {
@@ -256,8 +289,15 @@
         const rooms = Array.isArray(floor.rooms) ? floor.rooms : [];
         const fixtures = Array.isArray(floor.fixtures) ? floor.fixtures : [];
         renderLegend();
-        titleEl.textContent = "Floor " + (floor.floor_number !== undefined ? floor.floor_number : 1) +
-          " | " + cw + " x " + ch + (rawGrid > 0 ? " | Grid " + rawGrid : " | Freeform");
+        const snapWrap = snapCheckbox.closest(".snap-toggle");
+        if (snapWrap) snapWrap.style.display = state.readOnly ? "none" : "inline-flex";
+        titleEl.textContent = state.readOnly
+          ? "Interactive Campus Map — Floor " + (floor.floor_number !== undefined ? floor.floor_number : 1)
+          : "Floor " + (floor.floor_number !== undefined ? floor.floor_number : 1) +
+            " | " + cw + " x " + ch + (rawGrid > 0 ? " | Grid " + rawGrid : " | Freeform");
+        if (state.readOnly && !readoutEl.classList.contains("active")) {
+          readoutEl.textContent = "Click any classroom to inspect its Day/Week schedule, equipment, QR code, or request it";
+        }
         snapCheckbox.disabled = rawGrid <= 0;
         snapLabel.textContent = rawGrid > 0 ? "Snap (" + rawGrid + ")" : "Freeform";
         svgEl.style.aspectRatio = cw + " / " + ch;
@@ -429,6 +469,8 @@
         state.selectedId = optimisticCommit ? optimisticCommit.id : (args.selected_id !== undefined ? args.selected_id : null);
         state.previewStatuses = args.preview_statuses || {};
         state.darkMode = Boolean(args.dark_mode);
+        state.readOnly = Boolean(args.read_only);
+        state.paletteMode = args.palette_mode || "editor";
         document.body.classList.toggle("dark", state.darkMode);
         renderCanvas();
       }

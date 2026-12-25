@@ -1098,6 +1098,18 @@ def build_schedule_grid_html(
 _SCHEDULE_GRID_COMPONENT: Any = None
 
 
+def render_custom_schedule_grid(grid_html: str, *, key: str = "schedule_grid") -> dict[str, Any] | None:
+    """Render any pre-built clickable schedule-grid HTML in the shared Streamlit component."""
+    global _SCHEDULE_GRID_COMPONENT
+    if _SCHEDULE_GRID_COMPONENT is None:
+        import streamlit.components.v1 as components
+
+        comp_dir = Path(__file__).resolve().parent / "components" / "schedule_grid"
+        _SCHEDULE_GRID_COMPONENT = components.declare_component("schedule_grid", path=str(comp_dir))
+    res = _SCHEDULE_GRID_COMPONENT(grid_html=grid_html, key=key, default=None)
+    return res if isinstance(res, dict) else None
+
+
 def render_schedule_grid(
     occurrences: list[CalendarOccurrence],
     *,
@@ -1110,12 +1122,6 @@ def render_schedule_grid(
     key: str = "schedule_grid",
 ) -> dict[str, Any] | None:
     """Render the clickable HTML/CSS pastel schedule grid component in Streamlit."""
-    global _SCHEDULE_GRID_COMPONENT
-    if _SCHEDULE_GRID_COMPONENT is None:
-        import streamlit.components.v1 as components
-
-        comp_dir = Path(__file__).resolve().parent / "components" / "schedule_grid"
-        _SCHEDULE_GRID_COMPONENT = components.declare_component("schedule_grid", path=str(comp_dir))
     grid_html = build_schedule_grid_html(
         occurrences,
         view_mode=view_mode,
@@ -1125,5 +1131,4 @@ def render_schedule_grid(
         light_tint=light_tint,
         selected_occurrence_id=selected_occurrence_id,
     )
-    res = _SCHEDULE_GRID_COMPONENT(grid_html=grid_html, key=key, default=None)
-    return res if isinstance(res, dict) else None
+    return render_custom_schedule_grid(grid_html, key=key)
