@@ -3,47 +3,133 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Floor Plan Editor Canvas</title>
+  <title>Floor Plan Studio Canvas</title>
   <style>
-    :root { --bg: #f8fafc; --navy: #1b365d; --navy-dark: #0f2544; --navy-light: #3b679e; --surface: #ffffff; --border: #cbd5e1; --text: #0f2544; }
+    :root {
+      --bg: #eae8e2; --accent: #0b6e6e; --accent-dark: #085555; --accent-tint: #e1f0ee;
+      --surface: #fbfaf8; --sheet: #f2f1ed; --border: #d5d2c8; --border-strong: #a39f93;
+      --text: #181a19; --text-muted: #4e534f;
+    }
     * { box-sizing: border-box; }
     html, body {
       margin: 0; padding: 0; background: transparent; color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       user-select: none; -webkit-user-select: none;
     }
-    .wrapper { background: var(--surface); border: 1.5px solid var(--navy); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(15, 37, 68, 0.12); }
-    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; background: var(--navy); border-bottom: 2px solid var(--navy-dark); font-size: 13.5px; color: #ffffff; }
-    .toolbar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .toolbar-title { font-weight: 700; color: #ffffff; letter-spacing: 0.01em; }
-    .snap-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px; border: 1px solid #cbd5e1; background: #ffffff; color: var(--navy-dark); font-size: 13.5px; font-weight: 500; cursor: pointer; }
-    .snap-toggle input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--navy); }
-    .readout { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--navy-dark); background: #e8eef6; border: 1px solid #93a8c7; padding: 4px 12px; border-radius: 999px; box-shadow: 0 1px 2px rgba(15, 37, 68, 0.18); }
-    .readout.active { background: #d6e4f2; border-color: var(--navy-light); color: var(--navy); font-weight: 700; }
-    .canvas-shell { position: relative; width: 100%; background: #ffffff; padding: 10px; }
-    svg#floorplan-svg { display: block; width: 100%; height: auto; max-height: 560px; border: 1.5px solid var(--navy); border-radius: 6px; background: #ffffff; touch-action: none; }
-    .draggable { cursor: grab; }
-    .draggable.readonly-room { cursor: pointer; }
-    .draggable.readonly-room:hover { filter: brightness(0.96); }
+    .wrapper {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      overflow: hidden; box-shadow: 0 2px 10px rgba(24, 24, 22, 0.05);
+    }
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+      font-size: 13.5px; color: var(--text);
+    }
+    .toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .toolbar-title { font-weight: 700; color: var(--text); letter-spacing: -0.015em; display: inline-flex; align-items: center; gap: 8px; }
+    .floor-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; font-weight: 600; background: var(--accent-tint); color: var(--accent); border: 1px solid #a7d7d2; }
+    body.dark .floor-badge { background: #122d2c; color: #34b8ae; border-color: #1f5452; }
+    .snap-toggle {
+      display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text);
+      font-size: 13.5px; font-weight: 500; cursor: pointer;
+    }
+    .snap-toggle input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+    .readout {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+      color: var(--text-muted); background: var(--bg); border: 1px solid var(--border);
+      padding: 4px 11px; border-radius: 999px;
+    }
+    .readout.active { background: var(--accent-tint); border-color: #a7d7d2; color: var(--accent); font-weight: 600; }
+    .canvas-shell { position: relative; width: 100%; background: var(--sheet); padding: 12px; overflow: auto; }
+    /* Floating Frosted-Glass Zoom Dock (Figma / Mappedin style) */
+    .zoom-group {
+      position: absolute; right: 20px; bottom: 20px; z-index: 30;
+      display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(12px) saturate(160%); -webkit-backdrop-filter: blur(12px) saturate(160%);
+      border: 1px solid rgba(24, 24, 22, 0.10);
+      box-shadow: 0 8px 22px -6px rgba(24, 24, 22, 0.16), 0 2px 6px -2px rgba(24, 24, 22, 0.06);
+    }
+    .zoom-btn {
+      border: none; background: transparent; color: var(--text); font-size: 13px; font-weight: 700;
+      cursor: pointer; padding: 4px 8px; border-radius: 7px; line-height: 1.2;
+      transition: background 120ms ease;
+    }
+    .zoom-btn:hover { background: rgba(11, 110, 110, 0.12); color: var(--accent); }
+    .zoom-pct {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px;
+      font-weight: 600; color: var(--text-muted); min-width: 40px; text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .zoom-sep { width: 1px; height: 16px; background: var(--border); margin: 0 2px; }
+    /* Rich Floating Room Tooltip Card (Robin / Envoy style) */
+    .fp-tooltip {
+      position: absolute; pointer-events: none; z-index: 40; display: none; width: 248px;
+      padding: 10px 12px; border-radius: 11px;
+      background: rgba(255, 255, 255, 0.96); color: #181816;
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(24, 24, 22, 0.10);
+      box-shadow: 0 14px 30px -8px rgba(24, 24, 22, 0.22), 0 4px 10px -2px rgba(24, 24, 22, 0.06);
+      font-size: 12px; line-height: 1.38;
+    }
+    .fp-tt-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+    .fp-tooltip-title { font-weight: 700; font-size: 13px; color: #181816; }
+    .fp-tt-pill { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+    .fp-tt-meta { font-size: 11px; color: #737068; margin-bottom: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .fp-tooltip-sub { color: #5b5952; font-size: 11.5px; font-weight: 500; }
+    .fp-tt-bar { height: 4px; border-radius: 999px; background: #eceae4; overflow: hidden; margin-top: 7px; }
+    .fp-tt-bar-fill { height: 100%; border-radius: 999px; }
+    svg#floorplan-svg {
+      display: block; width: 100%; height: auto; max-height: 560px;
+      border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); touch-action: none;
+    }
+    .draggable { cursor: grab; pointer-events: all; }
+    .draggable.readonly-room { cursor: pointer; pointer-events: all; }
+    .draggable.readonly-room:hover rect.room-card-bg { stroke-width: 1.05; filter: url(#room-hover-shadow); }
     .draggable.dragging { cursor: grabbing; opacity: 0.94; filter: url(#drag-shadow); }
+    #drag-guides { pointer-events: none; }
     .resize-handle { cursor: nwse-resize; }
     .item-label, .item-sublabel { pointer-events: none; text-anchor: middle; dominant-baseline: central; }
-    .item-label { font-weight: 600; fill: #0f2544; }
-    .item-sublabel { fill: #334155; }
-    .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px; background: var(--bg); border-top: 1px solid var(--border); font-size: 12.5px; color: var(--navy-dark); }
-    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
-    .swatch { width: 14px; height: 14px; border-radius: 3px; border: 2px solid currentColor; display: inline-block; }
-    .swatch.dashed { border-style: dashed; }
-    body.dark .wrapper { background: #13233d; border-color: #334e73; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); }
-    body.dark .toolbar { background: #0f2544; border-bottom-color: #334e73; }
-    body.dark .snap-toggle { background: #13233d; border-color: #334e73; color: #f8fafc; }
-    body.dark .snap-toggle input { accent-color: #60a5fa; }
-    body.dark .readout { background: #13233d; border-color: #334e73; color: #cbd5e1; }
-    body.dark .readout.active { background: #1d3557; border-color: #60a5fa; color: #93c5fd; }
-    body.dark .canvas-shell, body.dark svg#floorplan-svg { background: #0b1526; border-color: #334e73; }
-    body.dark .item-label { fill: #f8fafc; }
-    body.dark .item-sublabel { fill: #cbd5e1; }
-    body.dark .legend { background: #13233d; border-top-color: #334e73; color: #cbd5e1; }
+    .item-label { font-weight: 700; fill: #181816; letter-spacing: -0.01em; }
+    .item-sublabel { fill: #5b5952; transition: opacity 140ms ease; }
+    .item-tag { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; fill: #737068; pointer-events: none; transition: opacity 140ms ease; }
+    .arch-meta { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; fill: #8a8880; letter-spacing: 0.08em; pointer-events: none; }
+    .zoom-lod-compact .item-sublabel, .zoom-lod-compact .item-tag { opacity: 0; }
+    body.dark .item-tag { fill: #a3a199; }
+    body.dark .arch-meta { fill: #737068; }
+    .legend {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+      padding: 9px 14px; background: var(--bg); border-top: 1px solid var(--border);
+      font-size: 12.5px; color: var(--text-muted);
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+    .swatch { width: 11px; height: 11px; border-radius: 999px; border: 2px solid currentColor; display: inline-block; }
+    .swatch.dashed { border-style: dashed; border-radius: 3px; }
+    /* Carbon Studio Dark Mode (4-step tonal elevation) */
+    body.dark .wrapper { background: #1c201e; border-color: #2c322f; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }
+    body.dark .toolbar { background: #1c201e; border-bottom-color: #2c322f; color: #f2f1ed; }
+    body.dark .toolbar-title { color: #f2f1ed; }
+    body.dark .snap-toggle { background: #242a27; border-color: #3d4541; color: #f2f1ed; }
+    body.dark .snap-toggle input { accent-color: #34b8ae; }
+    body.dark .readout { background: #242a27; border-color: #2c322f; color: #b5b4ac; }
+    body.dark .readout.active { background: #122d2c; border-color: #1f5452; color: #34b8ae; }
+    body.dark .canvas-shell { background: #111312; }
+    body.dark svg#floorplan-svg { background: #161918; border-color: #2c322f; }
+    body.dark .zoom-group { background: rgba(28, 32, 30, 0.88); border-color: rgba(242, 241, 237, 0.10); box-shadow: 0 10px 26px -6px rgba(0, 0, 0, 0.60); }
+    body.dark .zoom-btn { color: #f2f1ed; }
+    body.dark .zoom-btn:hover { background: rgba(52, 184, 174, 0.16); color: #34b8ae; }
+    body.dark .zoom-pct { color: #b5b4ac; }
+    body.dark .zoom-sep { background: #2c322f; }
+    body.dark .fp-tooltip { background: rgba(28, 32, 30, 0.96); border-color: #3d4541; color: #f2f1ed; box-shadow: 0 16px 34px -8px rgba(0, 0, 0, 0.65); }
+    body.dark .fp-tooltip-title { color: #f2f1ed; }
+    body.dark .fp-tt-meta { color: #8b8d86; }
+    body.dark .fp-tooltip-sub { color: #b5b4ac; }
+    body.dark .fp-tt-bar { background: #2c322f; }
+    body.dark .item-label { fill: #f2f1ed; }
+    body.dark .item-sublabel { fill: #b5b4ac; }
+    body.dark .legend { background: #161918; border-top-color: #2c322f; color: #b5b4ac; }
   </style>
 </head>
 <body>
@@ -58,8 +144,16 @@
       </div>
       <div class="readout" id="coord-readout">Tip: Click a room to edit it, drag to move, or drag the blue corner to resize</div>
     </div>
-    <div class="canvas-shell">
+    <div class="canvas-shell" id="canvas-shell">
       <svg id="floorplan-svg" viewBox="0 0 120 80" preserveAspectRatio="none"></svg>
+      <div class="zoom-group" title="Zoom campus floor plan">
+        <button type="button" class="zoom-btn" id="zoom-out-btn" aria-label="Zoom out">-</button>
+        <span class="zoom-pct" id="zoom-pct">100%</span>
+        <button type="button" class="zoom-btn" id="zoom-in-btn" aria-label="Zoom in">+</button>
+        <span class="zoom-sep"></span>
+        <button type="button" class="zoom-btn" id="zoom-fit-btn" aria-label="Reset zoom">Fit</button>
+      </div>
+      <div class="fp-tooltip" id="fp-tooltip"></div>
     </div>
     <div class="legend" id="legend-bar"></div>
   </div>
@@ -72,41 +166,137 @@
       const PALETTES = {
         light: {
           status: {
-            available: { fill: "#DCFCE7", stroke: "#15803D" }, occupied: { fill: "#DBEAFE", stroke: "#1B365D" },
-            unstaffed: { fill: "#FEF3C7", stroke: "#B45309" }, conflict: { fill: "#FEE2E2", stroke: "#B91C1C" },
-            empty: { fill: "#DCFCE7", stroke: "#15803D" }, in_class: { fill: "#FEE2E2", stroke: "#B91C1C" },
-            ending_soon: { fill: "#FEF3C7", stroke: "#B45309" }, locked: { fill: "#E2E8F0", stroke: "#475569" }
+            available: { fill: "#E2F3EB", stroke: "#1E7A56", text: "#124732" },
+            occupied: { fill: "#E1F0EE", stroke: "#0B6E6E", text: "#103B3B" },
+            unstaffed: { fill: "#FAF0D7", stroke: "#9A6300", text: "#6B4400" },
+            conflict: { fill: "#FBE9E4", stroke: "#C24124", text: "#7C2412" },
+            empty: { fill: "#E2F3EB", stroke: "#1E7A56", text: "#124732" },
+            in_class: { fill: "#E1F0EE", stroke: "#0B6E6E", text: "#103B3B" },
+            ending_soon: { fill: "#FAF0D7", stroke: "#9A6300", text: "#6B4400" },
+            locked: { fill: "#E6E4DD", stroke: "#626763", text: "#4E534F" }
           },
-          room: { lecture: { fill: "#DBEAFE", stroke: "#1B365D" }, lab: { fill: "#DCFCE7", stroke: "#15803D" }, seminar: { fill: "#FEF3C7", stroke: "#B45309" }, office: { fill: "#F5F3FF", stroke: "#7C3AED" } },
-          visual: { fill: "#F1F5F9", stroke: "#475569" },
-          fixture: { corridor: { fill: "#E2E8F0", stroke: "#64748B", glyph: "=" }, entrance: { fill: "#FEF3C7", stroke: "#B45309", glyph: "IN" }, stairs: { fill: "#EDE9FE", stroke: "#7C3AED", glyph: "ST" }, elevator: { fill: "#E0F2FE", stroke: "#0284C7", glyph: "EL" } },
-          bg: "#FFFFFF", grid: "#E2E8F0", selStroke: "#1B365D", selHalo: "#FFFFFF", handleFill: "#3B679E", handleStroke: "#FFFFFF",
-          guideStroke: "#1B365D", ghostFill: "rgba(27, 54, 93, 0.12)", badgeFill: "#1B365D", badgeStroke: "#FFFFFF", badgeText: "#FFFFFF"
+          room: {
+            lecture: { fill: "#E1F0EE", stroke: "#0B6E6E" },
+            lab: { fill: "#E3EEF4", stroke: "#235669" },
+            seminar: { fill: "#FAF0D7", stroke: "#9A6300" },
+            office: { fill: "#E2F3EB", stroke: "#1E7A56" }
+          },
+          visual: { fill: "#EAE8E2", stroke: "#626763" },
+          fixture: {
+            corridor: { fill: "#EAE8E2", stroke: "#8A867A", glyph: "=" },
+            entrance: { fill: "#FAF0D7", stroke: "#9A6300", glyph: "IN" },
+            stairs: { fill: "#E3EEF4", stroke: "#235669", glyph: "ST" },
+            elevator: { fill: "#E1F0EE", stroke: "#0B6E6E", glyph: "EL" }
+          },
+          bg: "#FBFAF8", dot: "#D5D2C8", wall: "#8A867A", selStroke: "#0B6E6E", selHalo: "#FBFAF8",
+          handleFill: "#0B6E6E", handleStroke: "#FFFFFF", guideStroke: "#0B6E6E",
+          ghostFill: "rgba(11, 110, 110, 0.12)", badgeFill: "#181A19", badgeStroke: "#FFFFFF", badgeText: "#FFFFFF"
         },
         dark: {
           status: {
-            available: { fill: "#12352A", stroke: "#34D399" }, occupied: { fill: "#172E52", stroke: "#60A5FA" },
-            unstaffed: { fill: "#3B2A14", stroke: "#FBBF24" }, conflict: { fill: "#451A1A", stroke: "#EF4444" },
-            empty: { fill: "#12352A", stroke: "#34D399" }, in_class: { fill: "#451A1A", stroke: "#EF4444" },
-            ending_soon: { fill: "#3B2A14", stroke: "#FBBF24" }, locked: { fill: "#1E293B", stroke: "#94A3B8" }
+            available: { fill: "#112B21", stroke: "#4ADE9F", text: "#8AEBC2" },
+            occupied: { fill: "#122D2C", stroke: "#34B8AE", text: "#88DCD5" },
+            unstaffed: { fill: "#2D230E", stroke: "#EAB348", text: "#F7D78C" },
+            conflict: { fill: "#2F1914", stroke: "#EE6C4D", text: "#F9B8A6" },
+            empty: { fill: "#112B21", stroke: "#4ADE9F", text: "#8AEBC2" },
+            in_class: { fill: "#122D2C", stroke: "#34B8AE", text: "#88DCD5" },
+            ending_soon: { fill: "#2D230E", stroke: "#EAB348", text: "#F7D78C" },
+            locked: { fill: "#242A27", stroke: "#686E6A", text: "#B5B4AC" }
           },
-          room: { lecture: { fill: "#172E52", stroke: "#60A5FA" }, lab: { fill: "#12352A", stroke: "#34D399" }, seminar: { fill: "#3B2A14", stroke: "#FBBF24" }, office: { fill: "#271F4A", stroke: "#A78BFA" } },
-          visual: { fill: "#182942", stroke: "#94A3B8" },
-          fixture: { corridor: { fill: "#182942", stroke: "#94A3B8", glyph: "=" }, entrance: { fill: "#3B2A14", stroke: "#FBBF24", glyph: "IN" }, stairs: { fill: "#271F4A", stroke: "#A78BFA", glyph: "ST" }, elevator: { fill: "#13324D", stroke: "#38BDF8", glyph: "EL" } },
-          bg: "#0B1526", grid: "#1E3454", selStroke: "#93C5FD", selHalo: "#0B1526", handleFill: "#60A5FA", handleStroke: "#0B1526",
-          guideStroke: "#93C5FD", ghostFill: "rgba(96, 165, 250, 0.18)", badgeFill: "#1D3557", badgeStroke: "#93C5FD", badgeText: "#F8FAFC"
+          room: {
+            lecture: { fill: "#122D2C", stroke: "#34B8AE" },
+            lab: { fill: "#182D35", stroke: "#82C7DE" },
+            seminar: { fill: "#2D230E", stroke: "#EAB348" },
+            office: { fill: "#112B21", stroke: "#4ADE9F" }
+          },
+          visual: { fill: "#242A27", stroke: "#686E6A" },
+          fixture: {
+            corridor: { fill: "#1C201E", stroke: "#48514C", glyph: "=" },
+            entrance: { fill: "#2D230E", stroke: "#EAB348", glyph: "IN" },
+            stairs: { fill: "#182D35", stroke: "#82C7DE", glyph: "ST" },
+            elevator: { fill: "#122D2C", stroke: "#34B8AE", glyph: "EL" }
+          },
+          bg: "#161918", dot: "#2C322F", wall: "#58635D", selStroke: "#34B8AE", selHalo: "#161918",
+          handleFill: "#34B8AE", handleStroke: "#111312", guideStroke: "#34B8AE",
+          ghostFill: "rgba(52, 184, 174, 0.18)", badgeFill: "#0F8585", badgeStroke: "#88DCD5", badgeText: "#FFFFFF"
         }
       };
 
       const $ = (id) => document.getElementById(id);
-      const [wrapperEl, svgEl, titleEl, readoutEl, snapCheckbox, snapLabel, legendEl] =
-        ["canvas-wrapper", "floorplan-svg", "toolbar-title", "coord-readout", "snap-checkbox", "snap-label", "legend-bar"].map($);
+      const [wrapperEl, shellEl, svgEl, titleEl, readoutEl, snapCheckbox, snapLabel, legendEl, tooltipEl, zoomOutBtn, zoomInBtn, zoomFitBtn, zoomPctEl] =
+        ["canvas-wrapper", "canvas-shell", "floorplan-svg", "toolbar-title", "coord-readout", "snap-checkbox", "snap-label", "legend-bar", "fp-tooltip", "zoom-out-btn", "zoom-in-btn", "zoom-fit-btn", "zoom-pct"].map($);
 
       const state = {
         floorLayout: { floor_number: 1, width: 120, height: 80, grid_size: 5, rooms: [], fixtures: [] },
-        selectedId: null, previewStatuses: {}, snapEnabled: true, darkMode: false, readOnly: false, paletteMode: "editor"
+        selectedId: null, previewStatuses: {}, snapEnabled: true, darkMode: false, readOnly: false, paletteMode: "editor", lightPalette: {}, buildingName: "", zoom: 1.0
       };
-      const pal = () => (state.darkMode ? PALETTES.dark : PALETTES.light);
+      function formatFloorName(n, shortForm) {
+        const f = Number(n);
+        if (f === 0) return shortForm ? "GF" : "GF (Ground Floor)";
+        if (f < 0) return shortForm ? "B" + Math.abs(f) : "B" + Math.abs(f) + " (Basement)";
+        if (shortForm) return f + "F";
+        const mod100 = f % 100;
+        const suf = (mod100 >= 10 && mod100 <= 20) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[f % 10] || "th");
+        return f + suf + " Floor";
+      }
+      function applyZoom(z) {
+        state.zoom = clamp(Math.round(z * 100) / 100, 0.75, 2.0);
+        svgEl.style.width = Math.round(state.zoom * 100) + "%";
+        svgEl.style.maxHeight = state.zoom > 1.01 ? "none" : "560px";
+        svgEl.classList.toggle("zoom-lod-compact", state.zoom < 0.85);
+        if (zoomPctEl) zoomPctEl.textContent = Math.round(state.zoom * 100) + "%";
+        requestAnimationFrame(sendFrameHeight);
+      }
+      function showTooltip(ev, meta) {
+        if (!tooltipEl || !shellEl || dragSession) return;
+        tooltipEl.innerHTML = "";
+        const head = document.createElement("div"); head.className = "fp-tt-head";
+        const t = document.createElement("div"); t.className = "fp-tooltip-title"; t.textContent = meta.title;
+        head.appendChild(t);
+        if (meta.badge) {
+          const pill = document.createElement("span"); pill.className = "fp-tt-pill";
+          pill.textContent = meta.badge;
+          pill.style.background = meta.fill || "transparent";
+          pill.style.borderColor = meta.stroke || "#ccc";
+          pill.style.color = meta.text || meta.stroke || "#181816";
+          head.appendChild(pill);
+        }
+        tooltipEl.appendChild(head);
+        if (meta.info) {
+          const m = document.createElement("div"); m.className = "fp-tt-meta"; m.textContent = meta.info;
+          tooltipEl.appendChild(m);
+        }
+        if (meta.sub) {
+          const s = document.createElement("div"); s.className = "fp-tooltip-sub"; s.textContent = meta.sub;
+          tooltipEl.appendChild(s);
+        }
+        if (typeof meta.fillPct === "number" && meta.fillPct >= 0) {
+          const track = document.createElement("div"); track.className = "fp-tt-bar";
+          const bar = document.createElement("div"); bar.className = "fp-tt-bar-fill";
+          bar.style.width = clamp(meta.fillPct, 4, 100) + "%";
+          bar.style.background = meta.stroke || "#5046E5";
+          track.appendChild(bar);
+          tooltipEl.appendChild(track);
+        }
+        const rect = shellEl.getBoundingClientRect();
+        const relX = ev.clientX - rect.left + shellEl.scrollLeft;
+        const relY = ev.clientY - rect.top + shellEl.scrollTop;
+        const tipW = 252, tipH = 104;
+        const x = relX + 16 + tipW > shellEl.clientWidth ? Math.max(8, relX - tipW - 12) : Math.max(8, relX + 14);
+        const y = relY + 14 + tipH > shellEl.clientHeight ? Math.max(8, relY - tipH - 10) : Math.max(8, relY + 14);
+        tooltipEl.style.left = x + "px";
+        tooltipEl.style.top = y + "px";
+        tooltipEl.style.display = "block";
+      }
+      function hideTooltip() { if (tooltipEl) tooltipEl.style.display = "none"; }
+      const pal = () => {
+        if (state.darkMode) return PALETTES.dark;
+        const lp = state.lightPalette || {};
+        return Object.assign({}, PALETTES.light, {
+          bg: lp.surface_bg || PALETTES.light.bg,
+          selHalo: lp.surface_bg || PALETTES.light.selHalo
+        });
+      };
       function renderLegend() {
         const p = pal(), s = p.status, f = p.fixture;
         const items = state.paletteMode === "campus_live"
@@ -185,40 +375,51 @@
         const p = pal(), statuses = state.previewStatuses || {};
         const ov = statuses[room.item_id] || (room.linked_room_id ? statuses[room.linked_room_id] : null);
         if (ov) {
-          const st = p.status[ov.status] || {};
+          const st = p.status[ov.status] || p.status.occupied;
           const sub = ov.sublabel
             ? ov.sublabel
             : (ov.course_ids && ov.course_ids.length
               ? ov.course_ids.join("/") + " (" + ov.enrolled_count + "/" + ov.capacity + ")"
-              : "Cap " + room.capacity + " (" + (ov.label || ov.status || "Linked") + ")");
+              : "Cap " + room.capacity + " · " + (ov.label || ov.status || "Linked"));
+          const fillPct = (ov.capacity && ov.enrolled_count !== undefined) ? Math.round((ov.enrolled_count / Math.max(1, ov.capacity)) * 100) : -1;
           return {
-            fill: state.darkMode ? (st.fill || p.status.occupied.fill) : (ov.fill || st.fill || p.status.occupied.fill),
-            stroke: state.darkMode ? (st.stroke || p.status.occupied.stroke) : (ov.color || st.stroke || p.status.occupied.stroke),
-            dashed: false,
-            sublabel: sub,
-            headline: ov.headline || ""
+            fill: st.fill, stroke: st.stroke, text: st.text || st.stroke,
+            statusKey: ov.status || "", statusLabel: ov.label || ov.status || "",
+            dashed: ov.status === "unstaffed", hatched: ov.status === "locked",
+            sublabel: sub, headline: ov.headline || "", fillPct
           };
         }
-        const sub = (room.room_type || "room") + " | " + room.capacity;
-        if (!room.linked_room_id) return { fill: p.visual.fill, stroke: p.visual.stroke, dashed: true, sublabel: sub };
+        const sub = (room.room_type || "room") + " · " + room.capacity + " seats";
+        if (!room.linked_room_id) return { fill: p.visual.fill, stroke: p.visual.stroke, text: p.visual.stroke, statusKey: "visual", statusLabel: "Visual Only", dashed: true, hatched: false, sublabel: sub, fillPct: -1 };
         const ts = p.room[room.room_type] || p.room.lecture;
-        return { fill: ts.fill, stroke: ts.stroke, dashed: false, sublabel: sub };
+        return { fill: ts.fill, stroke: ts.stroke, text: ts.stroke, statusKey: room.room_type || "lecture", statusLabel: String(room.room_type || "Room"), dashed: false, hatched: false, sublabel: sub, fillPct: -1 };
+      }
+      function fitText(text, maxWidth, fontSize) {
+        const s = String(text || "");
+        const maxChars = Math.max(4, Math.floor((maxWidth - 1.6) / Math.max(0.55, fontSize * 0.62)));
+        return s.length > maxChars ? s.slice(0, Math.max(2, maxChars - 1)) + "…" : s;
       }
       function drawFixtureDecoration(group, fx, style, x, y, w, h) {
         if (fx.kind === "stairs") {
           const steps = clamp(Math.floor(w / 2), 3, 8), stepW = w / steps;
           for (let i = 1; i < steps; i += 1) {
             group.appendChild(svgElCreate("line", {
-              x1: x + i * stepW, y1: y + 0.4, x2: x + i * stepW, y2: y + h - 0.4,
-              stroke: style.stroke, "stroke-width": 0.3, opacity: 0.65
+              x1: x + i * stepW, y1: y + 0.5, x2: x + i * stepW, y2: y + h - 0.5,
+              stroke: style.stroke, "stroke-width": 0.28, opacity: 0.55
             }));
           }
         } else if (fx.kind === "corridor") {
-          group.appendChild(svgElCreate("line", { x1: x + 1, y1: y + h / 2, x2: x + w - 1, y2: y + h / 2, stroke: style.stroke, "stroke-width": 0.35, "stroke-dasharray": "1.6 1.2", opacity: 0.7 }));
+          const midY = y + h / 2, gapHalf = Math.min(w * 0.28, 12);
+          if (w > gapHalf * 2 + 4) {
+            group.appendChild(svgElCreate("line", { x1: x + 1.4, y1: midY, x2: x + w / 2 - gapHalf, y2: midY, stroke: style.stroke, "stroke-width": 0.3, "stroke-dasharray": "1.6 1.4", opacity: 0.5 }));
+            group.appendChild(svgElCreate("line", { x1: x + w / 2 + gapHalf, y1: midY, x2: x + w - 1.4, y2: midY, stroke: style.stroke, "stroke-width": 0.3, "stroke-dasharray": "1.6 1.4", opacity: 0.5 }));
+          }
         } else if (fx.kind === "elevator") {
-          group.appendChild(svgElCreate("rect", { x: x + 0.8, y: y + 0.8, width: Math.max(0.5, w - 1.6), height: Math.max(0.5, h - 1.6), fill: "none", stroke: style.stroke, "stroke-width": 0.3, "stroke-dasharray": "1 0.8", opacity: 0.75 }));
+          group.appendChild(svgElCreate("rect", { x: x + 0.9, y: y + 0.9, width: Math.max(0.5, w - 1.8), height: Math.max(0.5, h - 1.8), rx: 0.4, fill: "none", stroke: style.stroke, "stroke-width": 0.32, "stroke-dasharray": "1.1 0.9", opacity: 0.7 }));
         } else if (fx.kind === "entrance") {
-          group.appendChild(svgElCreate("line", { x1: x + w * 0.25, y1: y + h, x2: x + w * 0.75, y2: y + h, stroke: style.stroke, "stroke-width": 0.9 }));
+          const r = Math.min(w * 0.14, h * 0.45);
+          group.appendChild(svgElCreate("path", { d: "M " + (x + 0.6) + " " + (y + h - 0.25) + " A " + r + " " + r + " 0 0 1 " + (x + 0.6 + r) + " " + (y + h - 0.25 - r), fill: "none", stroke: style.stroke, "stroke-width": 0.42, opacity: 0.7 }));
+          group.appendChild(svgElCreate("line", { x1: x + w * 0.22, y1: y + h - 0.25, x2: x + w * 0.78, y2: y + h - 0.25, stroke: style.stroke, "stroke-width": 0.7 }));
         }
       }
       function renderGhostAndGuides(x, y, w, h, rot, cw, ch, badgeText) {
@@ -227,7 +428,7 @@
         layer.replaceChildren();
         const p = pal();
         const line = { stroke: p.guideStroke, "stroke-width": 0.28, "stroke-dasharray": "1.2 1.2", opacity: 0.7 };
-        const ghost = { x, y, width: w, height: h, rx: 0.8, fill: p.ghostFill, stroke: p.guideStroke, "stroke-width": 0.65, "stroke-dasharray": "1.6 1.0" };
+        const ghost = { x, y, width: w, height: h, rx: 1.1, fill: p.ghostFill, stroke: p.guideStroke, "stroke-width": 0.65, "stroke-dasharray": "1.6 1.0" };
         if (rot) ghost.transform = "rotate(" + rot + " " + (x + w / 2) + " " + (y + h / 2) + ")";
         layer.append(
           svgElCreate("line", Object.assign({ x1: x, y1: 0, x2: x, y2: ch }, line)),
@@ -240,8 +441,8 @@
           const px = clamp(x, 0.6, Math.max(0.6, cw - pillW - 0.6));
           const py = y >= pillH + 1.2 ? y - pillH - 0.8 : Math.min(ch - pillH - 0.6, y + h + 0.8);
           layer.append(
-            svgElCreate("rect", { x: px, y: py, width: pillW, height: pillH, rx: pillH / 2, fill: p.badgeFill, stroke: p.badgeStroke, "stroke-width": 0.45 * u }),
-            svgElCreate("text", { x: px + pillW / 2, y: py + pillH / 2, "font-size": 1.9 * u, "font-weight": 700, fill: p.badgeText, "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none" }, badgeText)
+            svgElCreate("rect", { x: px, y: py, width: pillW, height: pillH, rx: pillH / 2, fill: p.badgeFill, stroke: p.badgeStroke, "stroke-width": 0.4 * u }),
+            svgElCreate("text", { x: px + pillW / 2, y: py + pillH / 2, "font-size": 1.85 * u, "font-weight": 700, fill: p.badgeText, "text-anchor": "middle", "dominant-baseline": "central", "pointer-events": "none" }, badgeText)
           );
         }
       }
@@ -252,22 +453,57 @@
         const rot = Number(item.rotation) || 0, cx = x + w / 2, cy = y + h / 2, isSel = state.selectedId === id;
         const g = svgElCreate("g", { class: state.readOnly ? (kind === "room" ? "draggable readonly-room" : "") : "draggable", "data-kind": kind, "data-id": id });
         if (style.headline) g.appendChild(svgElCreate("title", null, (item.name || id) + ": " + style.headline));
+        if (kind === "room") {
+          const tipMeta = {
+            title: item.name || id,
+            badge: style.statusLabel || "",
+            info: (item.room_type ? String(item.room_type).toUpperCase() : "ROOM") + (item.capacity ? " · " + item.capacity + " seats" : ""),
+            sub: style.headline || style.sublabel || "",
+            fill: style.fill, stroke: style.stroke, text: style.text, fillPct: style.fillPct
+          };
+          g.addEventListener("pointerenter", (ev) => showTooltip(ev, tipMeta));
+          g.addEventListener("pointermove", (ev) => showTooltip(ev, tipMeta));
+          g.addEventListener("pointerleave", hideTooltip);
+        }
         const sg = svgElCreate("g", rot ? { transform: "rotate(" + rot + " " + cx + " " + cy + ")" } : null);
-        if (isSel) sg.appendChild(svgElCreate("rect", { x, y, width: w, height: h, rx, fill: "none", stroke: p.selHalo, "stroke-width": 2.3 }));
-        const rectAttrs = { x, y, width: w, height: h, rx, fill: style.fill, stroke: isSel ? p.selStroke : style.stroke, "stroke-width": isSel ? 1.15 : baseStroke };
-        if (style.dashed && !isSel) rectAttrs["stroke-dasharray"] = "1.4 0.9";
+        if (isSel) sg.appendChild(svgElCreate("rect", { x: x - 0.35, y: y - 0.35, width: w + 0.7, height: h + 0.7, rx: rx + 0.35, fill: "none", stroke: p.selHalo, "stroke-width": 2.2 }));
+        const rectAttrs = {
+          x, y, width: w, height: h, rx, fill: style.fill,
+          stroke: isSel ? p.selStroke : style.stroke,
+          "stroke-width": isSel ? 2.4 : (kind === "room" ? 1.25 : 0.85),
+          "vector-effect": "non-scaling-stroke",
+          class: kind === "room" ? "room-card-bg" : ""
+        };
+        if (kind === "room") rectAttrs.filter = "url(#room-shadow)";
+        if (style.dashed && !isSel) rectAttrs["stroke-dasharray"] = "4 2.5";
         sg.appendChild(svgElCreate("rect", rectAttrs));
+        if (kind === "room" && style.hatched) {
+          sg.appendChild(svgElCreate("rect", { x, y, width: w, height: h, rx, fill: "url(#hatch-locked)", "pointer-events": "none" }));
+        }
+        if (kind === "room" && style.statusKey === "conflict") {
+          sg.appendChild(svgElCreate("rect", { x, y, width: w, height: h, rx, fill: "url(#hatch-conflict)", "pointer-events": "none" }));
+        }
+        if (kind === "room") {
+          sg.appendChild(svgElCreate("rect", { x: x + 0.25, y: y + 0.65, width: 0.8, height: Math.max(1, h - 1.3), rx: 0.4, fill: style.stroke, "pointer-events": "none" }));
+          // Architectural corridor-facing doorway threshold notch
+          const [, ch] = canvasDims();
+          const doorW = Math.min(3.4, Math.max(1.8, w * 0.14));
+          const doorY = cy < ch / 2 ? (y + h - 0.35) : (y - 0.15);
+          sg.appendChild(svgElCreate("rect", { x: cx - doorW / 2, y: doorY, width: doorW, height: 0.5, rx: 0.15, fill: p.bg, stroke: style.stroke, "stroke-width": 0.22, "pointer-events": "none" }));
+        }
         decorate(g, sg, x, y, w, h, cx, cy);
         if (state.readOnly) {
           if (kind === "room") {
-            g.addEventListener("click", (ev) => {
+            const selectRoom = (ev) => {
+              if (ev.type === "pointerdown" && ev.button !== 0) return;
               ev.preventDefault();
               ev.stopPropagation();
               state.selectedId = id;
               renderCanvas();
               setReadout((item.name || id) + (style.headline ? " — " + style.headline : ""), true);
-              emitValue({ event_id: nextEventId(), action: "select", kind: "room", id, room_id: item.linked_room_id || item.name || id });
-            });
+              emitValue({ event_id: nextEventId(), action: "select", kind: "room", id, item_id: id, room_id: item.linked_room_id || item.name || id, is_facility: !item.linked_room_id });
+            };
+            g.addEventListener("pointerdown", selectRoom);
           }
           return g;
         }
@@ -275,7 +511,7 @@
           const handleSize = Math.max(2.6, Math.min(4.0, Math.min(w, h) * 0.36));
           const handle = svgElCreate("rect", {
             x: x + w - handleSize * 0.7, y: y + h - handleSize * 0.7, width: handleSize, height: handleSize,
-            rx: 0.45, fill: p.handleFill, stroke: p.handleStroke, "stroke-width": 0.45, class: "resize-handle"
+            rx: 0.65, fill: p.handleFill, stroke: p.handleStroke, "stroke-width": 0.45, class: "resize-handle"
           });
           bindLeftPointerDown(handle, (ev) => startInteraction(ev, g, kind, item, "resize"));
           g.appendChild(handle);
@@ -291,12 +527,21 @@
         renderLegend();
         const snapWrap = snapCheckbox.closest(".snap-toggle");
         if (snapWrap) snapWrap.style.display = state.readOnly ? "none" : "inline-flex";
-        titleEl.textContent = state.readOnly
-          ? "Interactive Campus Map — Floor " + (floor.floor_number !== undefined ? floor.floor_number : 1)
-          : "Floor " + (floor.floor_number !== undefined ? floor.floor_number : 1) +
-            " | " + cw + " x " + ch + (rawGrid > 0 ? " | Grid " + rawGrid : " | Freeform");
+        const fNum = floor.floor_number !== undefined ? Number(floor.floor_number) : 1;
+        const bPrefix = state.buildingName ? state.buildingName + " · " : "";
+        const fShort = formatFloorName(fNum, true);
+        const fFull = formatFloorName(fNum, false);
+        titleEl.innerHTML = "";
+        const badgeSpan = document.createElement("span"); badgeSpan.className = "floor-badge"; badgeSpan.textContent = fShort;
+        const txtSpan = document.createElement("span");
+        txtSpan.textContent = state.readOnly
+          ? bPrefix + fFull
+          : bPrefix + fFull + " · " + cw + " × " + ch + (rawGrid > 0 ? " · Grid " + rawGrid : " · Freeform");
+        titleEl.append(badgeSpan, txtSpan);
         if (state.readOnly && !readoutEl.classList.contains("active")) {
-          readoutEl.textContent = "Click any classroom to inspect its Day/Week schedule, equipment, QR code, or request it";
+          readoutEl.textContent = fNum === 0
+            ? "Ground Floor Concourse — click any space to inspect or switch to 1st / 2nd Floor"
+            : "Click any classroom to inspect its schedule, equipment, QR code, or request it";
         }
         snapCheckbox.disabled = rawGrid <= 0;
         snapLabel.textContent = rawGrid > 0 ? "Snap (" + rawGrid + ")" : "Freeform";
@@ -305,40 +550,99 @@
         svgEl.replaceChildren();
 
         const defs = svgElCreate("defs");
-        const shadow = svgElCreate("filter", { id: "drag-shadow", x: "-20%", y: "-20%", width: "140%", height: "140%" });
-        shadow.appendChild(svgElCreate("feDropShadow", { dx: 0.4, dy: 0.9, stdDeviation: 1.0, "flood-color": "#0F172A", "flood-opacity": 0.28 }));
-        defs.appendChild(shadow);
-        if (rawGrid > 0) {
-          const pat = svgElCreate("pattern", { id: "grid-pattern", width: rawGrid, height: rawGrid, patternUnits: "userSpaceOnUse" });
-          pat.appendChild(svgElCreate("path", { d: "M " + rawGrid + " 0 L 0 0 0 " + rawGrid, fill: "none", stroke: p.grid, "stroke-width": 0.28 }));
-          defs.appendChild(pat);
-        }
+        const rShad = svgElCreate("filter", { id: "room-shadow", x: "-10%", y: "-10%", width: "125%", height: "130%" });
+        rShad.appendChild(svgElCreate("feDropShadow", { dx: 0, dy: 0.35, stdDeviation: 0.55, "flood-color": "#181816", "flood-opacity": state.darkMode ? 0.35 : 0.08 }));
+        const hShad = svgElCreate("filter", { id: "room-hover-shadow", x: "-15%", y: "-15%", width: "135%", height: "140%" });
+        hShad.appendChild(svgElCreate("feDropShadow", { dx: 0, dy: 0.7, stdDeviation: 0.9, "flood-color": "#181816", "flood-opacity": state.darkMode ? 0.5 : 0.16 }));
+        const dShad = svgElCreate("filter", { id: "drag-shadow", x: "-20%", y: "-20%", width: "140%", height: "140%" });
+        dShad.appendChild(svgElCreate("feDropShadow", { dx: 0.4, dy: 1.0, stdDeviation: 1.1, "flood-color": "#181816", "flood-opacity": 0.28 }));
+        const hatch = svgElCreate("pattern", { id: "hatch-locked", width: 2.6, height: 2.6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+        hatch.appendChild(svgElCreate("line", { x1: 0, y1: 0, x2: 0, y2: 2.6, stroke: state.darkMode ? "#686E6A" : "#626763", "stroke-width": 0.42, opacity: 0.30 }));
+        hatch.appendChild(svgElCreate("line", { x1: 0, y1: 0, x2: 2.6, y2: 0, stroke: state.darkMode ? "#686E6A" : "#626763", "stroke-width": 0.42, opacity: 0.22 }));
+        const cHatch = svgElCreate("pattern", { id: "hatch-conflict", width: 2.4, height: 2.4, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+        cHatch.appendChild(svgElCreate("line", { x1: 0, y1: 0, x2: 0, y2: 2.4, stroke: state.darkMode ? "#EE6C4D" : "#C24124", "stroke-width": 0.48, opacity: 0.26 }));
+        defs.append(rShad, hShad, dShad, hatch, cHatch);
+        const dotStep = rawGrid > 0 ? rawGrid : 5;
+        const dotPat = svgElCreate("pattern", { id: "dot-grid", width: dotStep, height: dotStep, patternUnits: "userSpaceOnUse" });
+        dotPat.appendChild(svgElCreate("circle", { cx: dotStep / 2, cy: dotStep / 2, r: 0.22, fill: p.dot }));
+        defs.appendChild(dotPat);
+
         const guideLayer = svgElCreate("g", { id: "drag-guides" });
         const fixtureLayer = svgElCreate("g", { id: "fixture-layer" });
         const roomLayer = svgElCreate("g", { id: "room-layer" });
 
-        fixtures.forEach((fx) => {
+        fixtures.forEach((fx, idx) => {
           const style = p.fixture[fx.kind] || p.fixture.corridor;
-          fixtureLayer.appendChild(buildItemGroup("fixture", fx, 10, 4, 0.7, 0.45, style, (g, sg, x, y, w, h, cx, cy) => {
+          fixtureLayer.appendChild(buildItemGroup("fixture", fx, 10, 4, 0.9, 0.42, style, (g, sg, x, y, w, h, cx, cy) => {
             drawFixtureDecoration(sg, fx, style, x, y, w, h);
-            g.append(sg, svgElCreate("text", { x: cx, y: cy, class: "item-label", "font-size": clamp(Math.min(w, h) * 0.42, 1.7, 2.8) }, "[" + style.glyph + "] " + (fx.label || fx.kind)));
+            const cid = "clip-fx-" + idx;
+            const cp = svgElCreate("clipPath", { id: cid });
+            cp.appendChild(svgElCreate("rect", { x: x + 0.6, y: y + 0.3, width: Math.max(1, w - 1.2), height: Math.max(1, h - 0.6) }));
+            defs.appendChild(cp);
+            const fSize = clamp(Math.min(w * 0.14, h * 0.40), 1.45, 2.2);
+            if (w <= 12 && h >= 9) {
+              g.append(
+                sg,
+                svgElCreate("text", { x: cx, y: cy - fSize * 0.62, class: "item-label", "font-size": fSize, "clip-path": "url(#" + cid + ")" }, "[" + style.glyph + "]"),
+                svgElCreate("text", { x: cx, y: cy + fSize * 0.68, class: "item-sublabel", "font-size": fSize * 0.88, "clip-path": "url(#" + cid + ")" }, fitText(fx.label || fx.kind, w - 0.4, fSize * 0.88))
+              );
+            } else {
+              const rawTxt = "[" + style.glyph + "] " + (fx.label || fx.kind);
+              g.append(sg, svgElCreate("text", { x: cx, y: cy, class: "item-label", "font-size": fSize, "clip-path": "url(#" + cid + ")" }, fitText(rawTxt, w, fSize)));
+            }
           }));
         });
-        rooms.forEach((room) => {
+        rooms.forEach((room, idx) => {
           const style = resolveRoomStyle(room);
-          roomLayer.appendChild(buildItemGroup("room", room, 12, 8, 0.9, 0.55, style, (g, sg, x, y, w, h, cx, cy) => {
-            if (room.linked_room_id) sg.appendChild(svgElCreate("circle", { cx: x + w - 1.3, cy: y + 1.3, r: 0.65, fill: style.stroke }));
-            const tf = clamp(Math.min(w, h) * 0.28, 1.8, 3.1), sf = Math.max(1.3, tf * 0.72);
+          roomLayer.appendChild(buildItemGroup("room", room, 14, 10, 1.4, 0.48, style, (g, sg, x, y, w, h, cx, cy) => {
+            if (room.linked_room_id || state.paletteMode === "campus_live") {
+              if (style.statusKey === "in_class" || style.statusKey === "ending_soon") {
+                sg.appendChild(svgElCreate("circle", { cx: x + w - 1.6, cy: y + 1.6, r: 1.15, fill: style.stroke, opacity: 0.22, "pointer-events": "none" }));
+              }
+              sg.appendChild(svgElCreate("circle", { cx: x + w - 1.6, cy: y + 1.6, r: 0.62, fill: style.stroke, "pointer-events": "none" }));
+            }
+            const tagMap = { lab: "LAB", lecture: "LEC", seminar: "SEM", office: "OFF" };
+            const rTag = tagMap[room.room_type] || "RM";
+            if (w >= 13 && h >= 10) {
+              sg.appendChild(svgElCreate("text", { x: x + 2.1, y: y + 2.3, class: "item-tag", "font-size": 1.15 }, rTag));
+            }
+            const cid = "clip-rm-" + idx;
+            const cp = svgElCreate("clipPath", { id: cid });
+            cp.appendChild(svgElCreate("rect", { x: x + 1.2, y: y + 0.5, width: Math.max(1, w - 2.3), height: Math.max(1, h - 1.0) }));
+            defs.appendChild(cp);
+            const tf = clamp(Math.min(w * 0.125, h * 0.22), 1.55, 2.35);
+            const sf = clamp(Math.min(w * 0.075, tf * 0.64), 1.12, 1.48);
+            const nameTxt = fitText(room.name || room.item_id, w - 1.8, tf);
+            const subTxt = fitText(style.sublabel, w - 1.8, sf);
             g.append(
               sg,
-              svgElCreate("text", { x: cx, y: cy - sf * 0.58, class: "item-label", "font-size": tf }, room.name || room.item_id),
-              svgElCreate("text", { x: cx, y: cy + tf * 0.58, class: "item-sublabel", "font-size": sf }, style.sublabel)
+              svgElCreate("text", { x: cx + 0.3, y: cy - sf * 0.55, class: "item-label", "font-size": tf, "clip-path": "url(#" + cid + ")" }, nameTxt),
+              svgElCreate("text", { x: cx + 0.3, y: cy + tf * 0.68, class: "item-sublabel", "font-size": sf, "clip-path": "url(#" + cid + ")" }, subTxt)
             );
           }));
         });
+        const archLayer = svgElCreate("g", { id: "arch-shell", "pointer-events": "none" });
+        archLayer.append(
+          svgElCreate("rect", { x: 1.8, y: 2.2, width: cw - 3.6, height: ch - 4.4, rx: 1.6, fill: "none", stroke: p.wall, "stroke-width": 2.2, "vector-effect": "non-scaling-stroke" }),
+          svgElCreate("rect", { x: 2.7, y: 3.1, width: cw - 5.4, height: ch - 6.2, rx: 1.2, fill: "none", stroke: p.wall, "stroke-width": 0.7, "vector-effect": "non-scaling-stroke", opacity: 0.55 }),
+          svgElCreate("text", { x: cw / 2, y: 5.5, class: "arch-meta", "font-size": 1.35, "text-anchor": "middle" }, "NORTH WING"),
+          svgElCreate("text", { x: cw / 2, y: ch - 3.9, class: "arch-meta", "font-size": 1.35, "text-anchor": "middle" }, fNum === 0 ? "SOUTH CONCOURSE · MAIN ENTRY" : "SOUTH WING"),
+          // Compass North indicator (top-right)
+          svgElCreate("circle", { cx: cw - 5.6, cy: 5.6, r: 2.0, fill: "none", stroke: p.wall, "stroke-width": 0.35 }),
+          svgElCreate("polygon", { points: (cw - 5.6) + ",3.9 " + (cw - 6.2) + ",5.4 " + (cw - 5.0) + ",5.4", fill: p.selStroke, opacity: 0.85 }),
+          svgElCreate("text", { x: cw - 5.6, y: 7.0, class: "arch-meta", "font-size": 1.25, "text-anchor": "middle" }, "N"),
+          // Architectural scale bar (bottom-left)
+          svgElCreate("line", { x1: 4.5, y1: ch - 4.3, x2: 14.5, y2: ch - 4.3, stroke: p.wall, "stroke-width": 0.45 }),
+          svgElCreate("line", { x1: 4.5, y1: ch - 5.0, x2: 4.5, y2: ch - 3.6, stroke: p.wall, "stroke-width": 0.45 }),
+          svgElCreate("line", { x1: 9.5, y1: ch - 4.8, x2: 9.5, y2: ch - 3.8, stroke: p.wall, "stroke-width": 0.35 }),
+          svgElCreate("line", { x1: 14.5, y1: ch - 5.0, x2: 14.5, y2: ch - 3.6, stroke: p.wall, "stroke-width": 0.45 }),
+          svgElCreate("text", { x: 15.6, y: ch - 3.9, class: "arch-meta", "font-size": 1.25 }, "20m")
+        );
         svgEl.append(
           defs,
-          svgElCreate("rect", { x: 0, y: 0, width: cw, height: ch, fill: rawGrid > 0 ? "url(#grid-pattern)" : p.bg }),
+          svgElCreate("rect", { x: 0, y: 0, width: cw, height: ch, fill: p.bg }),
+          svgElCreate("rect", { x: 0, y: 0, width: cw, height: ch, fill: "url(#dot-grid)" }),
+          archLayer,
           fixtureLayer, roomLayer, guideLayer
         );
         sendFrameHeight();
@@ -471,6 +775,15 @@
         state.darkMode = Boolean(args.dark_mode);
         state.readOnly = Boolean(args.read_only);
         state.paletteMode = args.palette_mode || "editor";
+        state.lightPalette = args.light_palette || {};
+        state.buildingName = args.building_name || "";
+        if (!state.darkMode && state.lightPalette) {
+          const rs = document.documentElement.style;
+          if (state.lightPalette.surface_bg) rs.setProperty("--surface", state.lightPalette.surface_bg);
+          if (state.lightPalette.page_bg) rs.setProperty("--sheet", state.lightPalette.page_bg);
+          if (state.lightPalette.sidebar_bg) rs.setProperty("--bg", state.lightPalette.sidebar_bg);
+          if (state.lightPalette.border_col) rs.setProperty("--border", state.lightPalette.border_col);
+        }
         document.body.classList.toggle("dark", state.darkMode);
         renderCanvas();
       }
@@ -485,7 +798,33 @@
         state.snapEnabled = Boolean(snapCheckbox.checked);
         setReadout(state.snapEnabled ? "Grid snap enabled" : "Freeform positioning enabled", false);
       });
+      if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => applyZoom(state.zoom - 0.25));
+      if (zoomInBtn) zoomInBtn.addEventListener("click", () => applyZoom(state.zoom + 0.25));
+      if (zoomFitBtn) zoomFitBtn.addEventListener("click", () => applyZoom(1.0));
+      window.addEventListener("keydown", (ev) => {
+        if (state.readOnly || dragSession || !state.selectedId) return;
+        const deltas = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+        const d = deltas[ev.key];
+        if (!d) return;
+        const f = state.floorLayout || {};
+        const room = (f.rooms || []).find((r) => r.item_id === state.selectedId);
+        const fx = room ? null : (f.fixtures || []).find((x) => x.fixture_id === state.selectedId);
+        const item = room || fx;
+        if (!item) return;
+        ev.preventDefault();
+        const kind = room ? "room" : "fixture";
+        const [cw, ch] = canvasDims();
+        const step = ev.shiftKey ? 1 : (effectiveGrid() || 2);
+        const nx = clamp(round2((Number(item.x) || 0) + d[0] * step), 0, Math.max(0, cw - (Number(item.width) || 10)));
+        const ny = clamp(round2((Number(item.y) || 0) + d[1] * step), 0, Math.max(0, ch - (Number(item.height) || 8)));
+        if (approxEq(nx, item.x) && approxEq(ny, item.y)) return;
+        item.x = nx; item.y = ny;
+        renderCanvas();
+        setReadout("Nudged " + (item.name || state.selectedId) + " to (" + nx.toFixed(1) + ", " + ny.toFixed(1) + ")", false);
+        emitValue({ event_id: nextEventId(), action: "move", kind, id: state.selectedId, x: nx, y: ny, snap: !ev.shiftKey && effectiveGrid() > 0 });
+      });
       window.addEventListener("message", (event) => {
+        if (event.source !== window.parent) return;
         const data = event.data;
         if (!data || data.type !== "streamlit:render") return;
         const args = data.args || {};

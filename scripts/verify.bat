@@ -16,5 +16,7 @@ if defined PYTHONPATH (
 )
 
 cd /d "%REPO_ROOT%"
+"%PYTHON_EXE%" scripts\check_repo_invariants.py
+if errorlevel 1 exit /b %ERRORLEVEL%
 "%PYTHON_EXE%" -m pytest -q
 exit /b %ERRORLEVEL%

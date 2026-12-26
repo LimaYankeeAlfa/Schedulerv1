@@ -78,7 +78,7 @@ def _clean_enrollments(schedule: SemesterSchedule) -> list[dict[str, str]]:
     student_by_id = {s.student_id: s for s in schedule.students}
     dropped: list[dict[str, str]] = []
     for sec in schedule.sections:
-        prereqs, kept, seen = prereqs_by_c[sec.course_id], [], set()
+        prereqs, kept, seen = prereqs_by_c.get(sec.course_id, []), [], set()
         for sid in sec.student_ids:
             st = student_by_id.get(sid)
             if st is None:

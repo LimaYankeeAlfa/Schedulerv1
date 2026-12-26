@@ -128,6 +128,8 @@ def export_sections_to_csv(
     instructor_id: str | None = None, room_id: str | None = None, student_id: str | None = None,
 ) -> str:
     """Export schedule sections to a deterministic UTF-8 CSV string."""
+    from src.config import csv_safe_cell
+
     courses, rooms, instructors = _entity_maps(schedule)
     buf = io.StringIO(newline="")
     writer = csv.DictWriter(buf, fieldnames=list(SECTIONS_CSV_COLUMNS), lineterminator="\n")
@@ -136,12 +138,14 @@ def export_sections_to_csv(
         course, room = courses.get(sec.course_id), rooms.get(sec.room_id)
         inst = instructors.get(sec.instructor_id) if sec.instructor_id else None
         writer.writerow({
-            "section_id": sec.section_id, "course_id": sec.course_id, "course_name": course.name if course else "",
-            "instructor_id": sec.instructor_id, "instructor_name": inst.name if inst else "",
-            "room_id": sec.room_id, "building": room.building if room else "", "floor": int(room.floor) if room else "",
-            "day": sec.day, "start_hour": int(sec.start_hour), "end_hour": int(sec.end_hour),
+            "section_id": csv_safe_cell(sec.section_id), "course_id": csv_safe_cell(sec.course_id),
+            "course_name": csv_safe_cell(course.name if course else ""),
+            "instructor_id": csv_safe_cell(sec.instructor_id), "instructor_name": csv_safe_cell(inst.name if inst else ""),
+            "room_id": csv_safe_cell(sec.room_id), "building": csv_safe_cell(room.building if room else ""),
+            "floor": int(room.floor) if room else "",
+            "day": csv_safe_cell(sec.day), "start_hour": int(sec.start_hour), "end_hour": int(sec.end_hour),
             "enrolled_count": len(sec.student_ids), "capacity": int(room.capacity) if room else 0,
-            "is_pinned": bool(sec.is_pinned), "student_ids": ";".join(sec.student_ids),
+            "is_pinned": bool(sec.is_pinned), "student_ids": csv_safe_cell(";".join(sec.student_ids)),
         })
     return buf.getvalue()
 
@@ -171,6 +175,7 @@ def import_sections_from_csv(
     valid_courses = {c.course_id for c in base_schedule.courses}
     valid_rooms = {r.room_id for r in base_schedule.rooms}
     valid_insts = {i.instructor_id for i in base_schedule.instructors}
+    valid_students = {s.student_id for s in base_schedule.students}
     existing_by_id = {s.section_id: s for s in base_schedule.sections}
 
     parsed: list[Section] = []
@@ -209,6 +214,10 @@ def import_sections_from_csv(
             list(dict.fromkeys(t.strip() for t in raw_students.split(";") if t.strip())) if has_students
             else (list(existing.student_ids) if existing else [])
         )
+        if has_students and valid_students:
+            unknown_stus = [sid for sid in student_ids if sid not in valid_students]
+            if unknown_stus:
+                raise ValueError(f"Line {line}: Unknown student_id(s): {', '.join(unknown_stus[:5])}.")
         is_pinned = (
             _parse_bool(str(row.get("is_pinned") or ""), "is_pinned", line) if has_pinned
             else (bool(existing.is_pinned) if existing else False)

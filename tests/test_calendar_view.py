@@ -884,8 +884,8 @@ def test_plotly_figures_daily_weekly_monthly_and_current_time_highlights() -> No
         selected_occurrence_id=weekly_occs[0].occurrence_id,
     )
     assert "sg-frame" in light_html and "sg-card" in light_html and "MON" in light_html and "9 AM" in light_html
-    assert "data-occ-id=" in light_html and "sg-selected" in light_html
-    assert "#D6E2EE" in light_html or "#DFE5F0" in light_html or "#D8E8EC" in light_html
+    assert "data-occ-id=" in light_html and "sg-selected" in light_html and "sg-day-ticker" in light_html
+    assert "#E1F0EE" in light_html or "#E2F3EB" in light_html or "#EAE8E2" in light_html
 
     comp_html = (Path(__file__).resolve().parent.parent / "src" / "components" / "schedule_grid" / "index.html").read_text(encoding="utf-8")
     assert "streamlit:componentReady" in comp_html and "streamlit:setComponentValue" in comp_html and "data-occ-id" in comp_html
@@ -893,7 +893,7 @@ def test_plotly_figures_daily_weekly_monthly_and_current_time_highlights() -> No
     dark_html = build_schedule_grid_html(
         weekly_occs, view_mode="Daily", selected_date=date(2026, 4, 15), now=now_dt, dark_mode=True
     )
-    assert "#0B1526" in dark_html and "#13233D" in dark_html and "sg-legend" in dark_html
+    assert "#1C201E" in dark_html and "#161918" in dark_html and "sg-legend" in dark_html
 
     monthly_html = build_schedule_grid_html(
         monthly_occs,

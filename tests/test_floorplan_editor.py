@@ -540,8 +540,10 @@ def test_preview_figure_with_linked_visual_rooms_and_fixtures() -> None:
     assert "Visual Only" in trace_names
     assert "Fixture: Corridor" in trace_names
     assert "Fixture: Entrance" in trace_names
-    # Canvas rect + 3 rooms + 2 fixtures = 6 shapes
-    assert len(fig_live.layout.shapes) == 6
+    assert "Fixture: Stairs" in trace_names
+    assert "Fixture: Elevator" in trace_names
+    # Canvas rect + 3 rooms + 4 fixtures (corridor, entrance, stairs, elevator) = 8 shapes
+    assert len(fig_live.layout.shapes) == 8
 
     # Without schedule, all rooms render as Visual Only
     fig_visual = build_custom_floorplan_preview_figure(

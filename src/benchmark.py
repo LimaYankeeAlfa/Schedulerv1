@@ -82,9 +82,9 @@ def run_benchmark(
         "seed": int(seed), "num_semesters": int(num_semesters), "optimizer_time_limit": float(optimizer_time_limit),
         "error_recall": error_recall, "before_after": before_after, "scaling": scaling, "ml_summary": ml_summary,
     }
-    out_file = Path(output_path)
-    out_file.parent.mkdir(parents=True, exist_ok=True)
-    out_file.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    from src.config import atomic_write_text
+
+    atomic_write_text(output_path, json.dumps(report, indent=2) + "\n")
     return report
 
 

@@ -138,7 +138,8 @@ def apply_substitute_teacher(
 
 
 def find_replacement_rooms(
-    schedule: SemesterSchedule, section_id: str, *, max_results: int = 5, include_current: bool = False
+    schedule: SemesterSchedule, section_id: str, *, max_results: int = 5, include_current: bool = False,
+    exclude_room_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Return ranked, conflict-free replacement rooms for a section."""
     limit = _validate_max_results(max_results)
@@ -149,11 +150,13 @@ def find_replacement_rooms(
 
     room_by_id = {r.room_id: r for r in schedule.rooms}
     cur_room = room_by_id.get(target_sec.room_id)
-    enrolled = len(target_sec.student_ids)
+    enrolled = len(set(target_sec.student_ids))
+    excluded = set(exclude_room_ids or ())
     ranked: list[tuple[tuple[int, int, int, int, str], dict[str, Any]]] = []
     for room in schedule.rooms:
         if (
-            (not include_current and room.room_id == target_sec.room_id)
+            room.room_id in excluded
+            or (not include_current and room.room_id == target_sec.room_id)
             or room.capacity < enrolled
             or (course.requires_lab and not room.is_lab)
             or _overlapping_sections(schedule, target_sec, "room_id", room.room_id)
@@ -187,7 +190,7 @@ def apply_replacement_room(schedule: SemesterSchedule, section_id: str, new_room
     target_sec: Section = _find(schedule.sections, "section_id", section_id)
     course: Course = _find(schedule.courses, "course_id", target_sec.course_id)
     room: Room = _find(schedule.rooms, "room_id", new_room_id)
-    enrolled = len(target_sec.student_ids)
+    enrolled = len(set(target_sec.student_ids))
     if room.capacity < enrolled:
         raise ValueError(f"Room {new_room_id!r} capacity ({room.capacity}) is too small for section {section_id!r} ({enrolled} enrolled students).")
     if course.requires_lab and not room.is_lab:

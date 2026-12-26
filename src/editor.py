@@ -172,16 +172,9 @@ def reinstate_instructor(schedule: SemesterSchedule, instructor_id: str) -> Seme
 
 
 def save_schedule_json(schedule: SemesterSchedule, path: str | Path) -> Path:
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.parent / f".{target.name}.tmp"
-    try:
-        tmp_path.write_text(json.dumps(schedule.to_dict(), indent=2) + "\n", encoding="utf-8")
-        tmp_path.replace(target)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
-    return target
+    from src.config import atomic_write_text
+
+    return atomic_write_text(path, json.dumps(schedule.to_dict(), indent=2) + "\n")
 
 def load_schedule_json(path: str | Path) -> SemesterSchedule:
     return SemesterSchedule.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))

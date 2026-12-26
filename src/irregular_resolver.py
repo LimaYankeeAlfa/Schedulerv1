@@ -50,14 +50,19 @@ def _student_schedule_penalty(
             a.start_hour < b.end_hour and b.start_hour < a.end_hour
             for i, a in enumerate(ordered) for b in ordered[i + 1 :]
         )
-        overloads += sum(course_by_id[s.course_id].units for s in ordered) > MAX_DAILY_UNITS
+        overloads += sum(course_by_id[s.course_id].units for s in ordered if s.course_id in course_by_id) > MAX_DAILY_UNITS
         for prev_s, next_s in zip(ordered, ordered[1:]):
             gap = next_s.start_hour - prev_s.end_hour
             if gap > 0:
                 gap_hours += gap
             if gap >= MAX_GAP_HOURS:
                 long_gaps += 1
-            elif gap == 0 and room_by_id[prev_s.room_id].distance_to(room_by_id[next_s.room_id]) > MAX_BACK_TO_BACK_DIST:
+            elif (
+                gap == 0
+                and prev_s.room_id in room_by_id
+                and next_s.room_id in room_by_id
+                and room_by_id[prev_s.room_id].distance_to(room_by_id[next_s.room_id]) > MAX_BACK_TO_BACK_DIST
+            ):
                 far_b2b += 1
     return (overlaps, overloads, long_gaps, far_b2b, gap_hours)
 
@@ -217,12 +222,21 @@ def apply_replacement_course(
     if student_id in rep_sec.student_ids:
         raise ValueError(f"Student {student_id!r} is already enrolled in section {replacement_section_id!r}.")
     course: Course = _find(updated.courses, "course_id", rep_sec.course_id)
+    if course.course_id in set(student.completed_courses):
+        raise ValueError(f"Student {student_id!r} has already completed {course.course_id!r}.")
+    if any(student_id in ex.student_ids and ex.course_id == course.course_id for ex in updated.sections):
+        raise ValueError(f"Student {student_id!r} is already enrolled in another section of {course.course_id!r}.")
     missing = [p for p in course.prereqs if p not in set(student.completed_courses)]
     if missing:
         raise ValueError(f"Student {student_id!r} is missing prerequisites {missing} for {course.course_id!r}.")
     room: Room = _find(updated.rooms, "room_id", rep_sec.room_id)
-    if len(rep_sec.student_ids) >= room.capacity:
-        raise ValueError(f"Section {replacement_section_id!r} in room {room.room_id!r} has no open seats ({len(rep_sec.student_ids)}/{room.capacity}).")
+    if course.requires_lab and not room.is_lab:
+        raise ValueError(f"Lab course {course.course_id!r} in section {replacement_section_id!r} is not in a lab room.")
+    inst = next((i for i in updated.instructors if i.instructor_id == rep_sec.instructor_id), None)
+    if inst is None or not inst.is_active:
+        raise ValueError(f"Section {replacement_section_id!r} does not have an active instructor.")
+    if len(set(rep_sec.student_ids)) >= room.capacity:
+        raise ValueError(f"Section {replacement_section_id!r} in room {room.room_id!r} has no open seats ({len(set(rep_sec.student_ids))}/{room.capacity}).")
     for ex in updated.sections:
         if student_id in ex.student_ids and ex.day == rep_sec.day and ex.start_hour < rep_sec.end_hour and rep_sec.start_hour < ex.end_hour:
             raise ValueError(f"Section {replacement_section_id!r} overlaps in time with {ex.section_id!r} on {ex.day}.")

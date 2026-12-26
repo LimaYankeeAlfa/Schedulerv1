@@ -6,6 +6,16 @@
   <style>
     html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
     #root { width: 100%; }
+    .sg-card { transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms ease, border-color 140ms ease; }
+    .sg-card:hover { transform: translateY(-1px); box-shadow: 0 5px 14px -4px rgba(24, 26, 25, 0.18), 0 2px 4px -2px rgba(24, 26, 25, 0.08); z-index: 20; }
+    .sg-card:focus-visible, [data-jump-date]:focus-visible { outline: none !important; box-shadow: 0 0 0 2px #FBFAF8, 0 0 0 4px #0B6E6E !important; z-index: 22; }
+    .sg-hatched { background-image: repeating-linear-gradient(-45deg, transparent, transparent 5px, rgba(98, 103, 99, 0.11) 5px, rgba(98, 103, 99, 0.11) 7px) !important; }
+    @keyframes sg-now-pulse {
+      0% { box-shadow: 0 0 0 0 rgba(194, 65, 36, 0.45); }
+      70% { box-shadow: 0 0 0 7px rgba(194, 65, 36, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(194, 65, 36, 0); }
+    }
+    .sg-now-dot { animation: sg-now-pulse 2.2s ease-out infinite; }
   </style>
 </head>
 <body>
@@ -29,8 +39,15 @@
         }
       }
 
-      rootEl.addEventListener("click", function (ev) {
-        const card = ev.target && ev.target.closest ? ev.target.closest(".sg-card[data-occ-id]") : null;
+      function enhanceKeyboardA11y() {
+        rootEl.querySelectorAll(".sg-card[data-occ-id], [data-jump-date]").forEach(function (el) {
+          if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+          if (!el.hasAttribute("role")) el.setAttribute("role", "button");
+        });
+      }
+
+      function activateTarget(target) {
+        const card = target && target.closest ? target.closest(".sg-card[data-occ-id]") : null;
         if (card) {
           const occId = card.getAttribute("data-occ-id");
           if (!occId) return;
@@ -43,7 +60,7 @@
           });
           return;
         }
-        const dayBtn = ev.target && ev.target.closest ? ev.target.closest("[data-jump-date]") : null;
+        const dayBtn = target && target.closest ? target.closest("[data-jump-date]") : null;
         if (dayBtn) {
           const dt = dayBtn.getAttribute("data-jump-date");
           if (!dt) return;
@@ -53,13 +70,26 @@
             dataType: "json"
           });
         }
+      }
+
+      rootEl.addEventListener("click", function (ev) { activateTarget(ev.target); });
+      rootEl.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          const hit = ev.target && ev.target.closest ? ev.target.closest(".sg-card[data-occ-id], [data-jump-date]") : null;
+          if (hit) {
+            ev.preventDefault();
+            activateTarget(hit);
+          }
+        }
       });
 
       window.addEventListener("message", function (ev) {
+        if (ev.source !== window.parent) return;
         const msg = ev.data;
         if (!msg || msg.type !== "streamlit:render") return;
         const args = msg.args || {};
         rootEl.innerHTML = args.grid_html || "";
+        enhanceKeyboardA11y();
         requestAnimationFrame(syncHeight);
       });
 

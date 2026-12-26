@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: school-schedule-manager
+    runtime: docker
+    plan: starter
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: SCHEDULER_PUBLIC_URL
+        sync: false
+      - key: SCHEDULER_ADMIN_PASSCODE
+        sync: false
+      - key: SCHEDULER_LOG_LEVEL
+        value: INFO

@@ -219,3 +219,74 @@ def test_svg_overlays_day_week_grids_and_deep_link(clean_schedule) -> None:
     resolved = resolve_room_deep_link(clean_schedule, rm.room_id.lower())
     assert resolved == {"room_id": rm.room_id, "building": rm.building, "floor": int(rm.floor)}
     assert resolve_room_deep_link(clean_schedule, "NO-SUCH-ROOM") is None
+
+
+def test_multifloor_gf_1f_2f_blueprints_and_dashboard_switching(clean_schedule) -> None:
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+    from src.campus_map import list_campus_buildings_and_floors, summarize_building_floors
+    from src.floorplan_editor import (
+        STANDARD_CAMPUS_FLOORS,
+        build_campus_multifloor_plan,
+        format_floor_label,
+    )
+
+    assert format_floor_label(0) == "GF (Ground Floor)"
+    assert format_floor_label(0, short=True) == "GF"
+    assert format_floor_label(1) == "1st Floor"
+    assert format_floor_label(2) == "2nd Floor"
+    assert format_floor_label(3) == "3rd Floor"
+    assert format_floor_label(-1, short=True) == "B1"
+
+    bldg_floors = list_campus_buildings_and_floors(clean_schedule)
+    assert bldg_floors
+    for bldg, floors in bldg_floors.items():
+        for req_f in STANDARD_CAMPUS_FLOORS:
+            assert req_f in floors, f"{bldg} missing standard floor {req_f}"
+
+    plan = build_campus_multifloor_plan(clean_schedule)
+    store = seed_default_campus_ops(clean_schedule)
+    target_date = _date_for_day("Mon")
+    for bldg in plan.buildings:
+        fl_map = {int(fl.floor_number): fl for fl in bldg.floors}
+        assert {0, 1, 2}.issubset(fl_map.keys())
+        # Ground Floor (GF) has entrance, concourse corridor, stairs, elevator, and spaces
+        gf = fl_map[0]
+        gf_kinds = {fx.kind for fx in gf.fixtures}
+        assert {"corridor", "entrance", "stairs", "elevator"}.issubset(gf_kinds)
+        assert len(gf.rooms) >= 1
+        # Upper floors (1st, 2nd) have aligned stairs + elevator + central corridor
+        for uf_num in (1, 2):
+            uf = fl_map[uf_num]
+            uf_kinds = {fx.kind for fx in uf.fixtures}
+            assert {"corridor", "stairs", "elevator"}.issubset(uf_kinds)
+            # Verify rooms on each floor never overlap each other
+            for i, ra in enumerate(uf.rooms):
+                for rb in uf.rooms[i + 1 :]:
+                    overlap_x = ra.x < rb.x + rb.width and rb.x < ra.x + ra.width
+                    overlap_y = ra.y < rb.y + rb.height and rb.y < ra.y + ra.height
+                    assert not (overlap_x and overlap_y), f"Overlapping rooms on {bldg.building_id} F{uf_num}: {ra.name}, {rb.name}"
+
+        gf_overlays = build_campus_svg_overlays(clean_schedule, store, gf, target_date, 9 * 60)
+        assert len(gf_overlays) >= len(gf.rooms)
+        summaries = summarize_building_floors(clean_schedule, store, bldg.building_id, target_date, 9 * 60, plan=plan)
+        assert [s["floor"] for s in summaries[:3]] == [0, 1, 2]
+        assert [s["short_label"] for s in summaries[:3]] == ["GF", "1F", "2F"]
+
+    # AppTest traversal across GF (0), 1st Floor (1), and 2nd Floor (2) in Campus Map
+    script_path = Path(__file__).resolve().parent.parent / "src" / "dashboard.py"
+    at = AppTest.from_file(str(script_path), default_timeout=45)
+    at.run()
+    assert len(at.exception) == 0
+    at.radio(key="active_section").set_value("Campus Map").run()
+    assert len(at.exception) == 0
+    assert list(at.radio(key="fp_floor").options)[:3] == ["GF (Ground Floor)", "1st Floor", "2nd Floor"]
+    for floor_val in (0, 1, 2):
+        at.radio(key="fp_floor").set_value(floor_val).run()
+        assert len(at.exception) == 0
+        assert int(at.session_state["fp_floor"]) == floor_val
+    # Switch to Edit Floor Layout on GF as well
+    at.radio(key="campus_map_mode").set_value("Edit Floor Layout").run()
+    assert len(at.exception) == 0
+    at.radio(key="fp_floor").set_value(0).run()
+    assert len(at.exception) == 0

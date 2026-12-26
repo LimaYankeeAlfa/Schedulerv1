@@ -75,14 +75,17 @@ def check_schedule(schedule: SemesterSchedule) -> list[DetectedError]:
 
     # 1. Per-section hard constraints.
     for sec in schedule.sections:
-        course, room, sid_list = course_by_id[sec.course_id], room_by_id[sec.room_id], [sec.section_id]
+        course = course_by_id.get(sec.course_id)
+        room = room_by_id.get(sec.room_id)
+        sid_list = [sec.section_id]
+        unique_sids = sorted(set(sec.student_ids))
 
-        if len(sec.student_ids) > room.capacity:
+        if room is not None and len(unique_sids) > room.capacity:
             record(
                 "hard", "room_under_capacity", room.room_id, sid_list,
-                f"Section {sec.section_id} has {len(sec.student_ids)} students in room {room.room_id} (capacity {room.capacity}).",
+                f"Section {sec.section_id} has {len(unique_sids)} students in room {room.room_id} (capacity {room.capacity}).",
             )
-        if course.requires_lab and not room.is_lab:
+        if course is not None and room is not None and course.requires_lab and not room.is_lab:
             record(
                 "hard", "lab_in_non_lab_room", sec.section_id, sid_list,
                 f"Lab course {course.course_id} section {sec.section_id} placed in non-lab room {room.room_id}.",
@@ -93,13 +96,13 @@ def check_schedule(schedule: SemesterSchedule) -> list[DetectedError]:
             reason = "references unknown" if inst is None else "is assigned to inactive"
             record("hard", "inactive_instructor", sec.instructor_id, sid_list, f"Section {sec.section_id} {reason} instructor {sec.instructor_id}.")
 
-        for sid in sorted(set(sec.student_ids)):
+        for sid in unique_sids:
             student = student_by_id.get(sid)
             if student is None:
                 continue
             if student.is_dropped:
                 record("hard", "dropped_student_enrolled", sid, sid_list, f"Dropped student {sid} is enrolled in section {sec.section_id}.")
-            if course.prereqs:
+            if course is not None and course.prereqs:
                 completed = set(student.completed_courses)
                 missing = [p for p in course.prereqs if p not in completed]
                 if missing:
@@ -127,7 +130,7 @@ def check_schedule(schedule: SemesterSchedule) -> list[DetectedError]:
     grouped = _sections_by_student_day(sections)
     for sid in sorted(grouped):
         for day, day_secs in sorted(grouped[sid].items()):
-            day_units = sum(course_by_id[s.course_id].units for s in day_secs)
+            day_units = sum(course_by_id[s.course_id].units for s in day_secs if s.course_id in course_by_id)
             if day_units > MAX_DAILY_UNITS:
                 record(
                     "soft", "excessive_daily_units", sid, [s.section_id for s in day_secs],
@@ -139,13 +142,14 @@ def check_schedule(schedule: SemesterSchedule) -> list[DetectedError]:
                 if gap >= MAX_GAP_HOURS:
                     record("soft", "long_empty_gap", sid, pair, f"Student {sid} has a {gap}-hour gap between {prev_sec.section_id} and {next_sec.section_id} on {day}.")
                 elif gap == 0:
-                    room_a, room_b = room_by_id[prev_sec.room_id], room_by_id[next_sec.room_id]
-                    dist = room_a.distance_to(room_b)
-                    if dist > MAX_BACK_TO_BACK_DIST:
-                        record(
-                            "soft", "far_apart_back_to_back", sid, pair,
-                            f"Student {sid} has back-to-back classes {prev_sec.section_id} ({room_a.room_id}) and {next_sec.section_id} ({room_b.room_id}) on {day} (distance {dist:.1f} > {MAX_BACK_TO_BACK_DIST}).",
-                        )
+                    room_a, room_b = room_by_id.get(prev_sec.room_id), room_by_id.get(next_sec.room_id)
+                    if room_a is not None and room_b is not None:
+                        dist = room_a.distance_to(room_b)
+                        if dist > MAX_BACK_TO_BACK_DIST:
+                            record(
+                                "soft", "far_apart_back_to_back", sid, pair,
+                                f"Student {sid} has back-to-back classes {prev_sec.section_id} ({room_a.room_id}) and {next_sec.section_id} ({room_b.room_id}) on {day} (distance {dist:.1f} > {MAX_BACK_TO_BACK_DIST}).",
+                            )
 
     return errors
 

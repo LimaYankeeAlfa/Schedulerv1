@@ -679,7 +679,9 @@ def generate_dataset(
 
 
 def save_dataset(bundle: DatasetBundle, data_dir: str | Path = "data") -> dict[str, Path]:
-    out_dir = Path(data_dir)
+    from src.config import atomic_write_text, get_data_dir
+
+    out_dir = get_data_dir() if str(data_dir) == "data" and not Path(data_dir).is_absolute() else Path(data_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     payloads = {
         "clean_schedule": ("clean_schedule.json", {"seed": int(bundle.seed), "semesters": [s.to_dict() for s in bundle.clean_semesters]}),
@@ -688,13 +690,16 @@ def save_dataset(bundle: DatasetBundle, data_dir: str | Path = "data") -> dict[s
     }
     paths: dict[str, Path] = {}
     for key, (filename, payload) in payloads.items():
-        paths[key] = out_dir / filename
-        paths[key].write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        paths[key] = atomic_write_text(out_dir / filename, json.dumps(payload, indent=2) + "\n")
     return paths
 
 
 def load_dataset(data_dir: str | Path = "data") -> DatasetBundle:
+    from src.config import get_data_dir
+
     in_dir = Path(data_dir)
+    if str(data_dir) == "data" and not in_dir.is_absolute() and not (in_dir / "clean_schedule.json").exists():
+        in_dir = get_data_dir()
     clean, dirty, errs = (json.loads((in_dir / f).read_text(encoding="utf-8")) for f in ("clean_schedule.json", "dirty_schedule.json", "ground_truth_errors.json"))
     return DatasetBundle(
         seed=int(clean["seed"]),

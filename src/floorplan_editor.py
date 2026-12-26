@@ -266,41 +266,185 @@ def _next_promoted_room_id(schedule: SemesterSchedule, bid: str, fnum: int, room
     return candidate
 
 
-def seed_floorplan_from_schedule(schedule: SemesterSchedule, *, grid_size: float = 5.0) -> CustomFloorPlan:
-    """Create an independent CustomFloorPlan seeded from a schedule without mutating it."""
+STANDARD_CAMPUS_FLOORS: tuple[int, ...] = (0, 1, 2)
+
+
+def format_floor_label(floor_number: int, *, short: bool = False) -> str:
+    """Format an integer floor number into human-readable architectural labels (GF, 1st Floor, 2nd Floor, ...)."""
+    f = int(floor_number)
+    if f == 0:
+        return "GF" if short else "GF (Ground Floor)"
+    if f < 0:
+        return f"B{abs(f)}" if short else f"B{abs(f)} (Basement)"
+    if short:
+        return f"{f}F"
+    if 10 <= (f % 100) <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(f % 10, "th")
+    return f"{f}{suffix} Floor"
+
+
+def _layout_wing_rooms(
+    wing_rooms: list[Room],
+    *,
+    y_pos: float,
+    room_h: float,
+    x_start: float,
+    x_end: float,
+    gap: float,
+    g: float,
+) -> list[FloorRoomItem]:
+    """Place a horizontal wing of rooms proportionally by seating capacity without overlap."""
+    if not wing_rooms:
+        return []
+    n = len(wing_rooms)
+    usable = max(12.0, (x_end - x_start) - gap * max(0, n - 1))
+    weights = [max(16.0, min(55.0, float(r.capacity) + 12.0)) for r in wing_rooms]
+    total_w = sum(weights) or float(n)
+    widths = [max(14.0, (w / total_w) * usable) for w in weights]
+    # Normalize widths so total fits strictly within usable span
+    scale = usable / max(1.0, sum(widths))
+    widths = [round(w * scale, 2) for w in widths]
+    placed: list[FloorRoomItem] = []
+    cur_x = x_start
+    for idx, (r, w) in enumerate(zip(wing_rooms, widths)):
+        rw = round(x_end - cur_x, 2) if idx == n - 1 else round(w, 2)
+        rw = max(12.0, rw)
+        sx = round(cur_x, 2)
+        sy = snap_to_grid(y_pos, g) if g > 0 else round(y_pos, 2)
+        placed.append(
+            FloorRoomItem(
+                f"ROOM-{r.room_id}",
+                r.room_id,
+                sx,
+                sy,
+                rw,
+                room_h,
+                0,
+                int(r.capacity),
+                "lab" if r.is_lab else ("seminar" if int(r.capacity) <= 18 else "lecture"),
+                r.room_id,
+            )
+        )
+        cur_x += rw + gap
+    return placed
+
+
+def _build_ground_floor_blueprint(bid: str, frooms: list[Room], *, g: float) -> FloorLayout:
+    """Build a realistic Ground Floor (GF) architectural blueprint with concourse, lobby, entrance, stairs & elevator."""
+    cw, ch = 120.0, 80.0
+    tag = re.sub(r"[^A-Za-z0-9]+", "", bid).upper()[:6] or "BLDG"
+    placed: list[FloorRoomItem] = []
+    if frooms:
+        mid = (len(frooms) + 1) // 2
+        placed.extend(_layout_wing_rooms(frooms[:mid], y_pos=8.0, room_h=22.0, x_start=15.0, x_end=105.0, gap=3.0, g=g))
+        south_rooms = frooms[mid:]
+        if south_rooms:
+            placed.extend(_layout_wing_rooms(south_rooms, y_pos=50.0, room_h=17.0, x_start=15.0, x_end=105.0, gap=3.0, g=g))
+        fixtures = [
+            FloorFixtureItem(f"FIX-{bid}-F0-STAIRS", "stairs", "West Stairs", 4.0, 34.0, 9.0, 12.0, 0),
+            FloorFixtureItem(f"FIX-{bid}-F0-CORRIDOR", "corridor", "GF Main Concourse", 15.0, 35.0, 90.0, 10.0, 0),
+            FloorFixtureItem(f"FIX-{bid}-F0-ELEV", "elevator", "East Elevator", 107.0, 34.0, 9.0, 12.0, 0),
+            FloorFixtureItem(f"FIX-{bid}-F0-ENTRANCE", "entrance", "Main Entrance", 46.0, 70.0, 28.0, 7.0, 0),
+        ]
+    else:
+        placed = [
+            FloorRoomItem(f"GF-{tag}-LOBBY", "GF-01 Main Lobby", 15.0, 8.0, 28.0, 22.0, 0, 20, "office", None),
+            FloorRoomItem(f"GF-{tag}-COMMONS", "GF-02 Commons", 46.0, 8.0, 30.0, 22.0, 0, 35, "seminar", None),
+            FloorRoomItem(f"GF-{tag}-FACULTY", "GF-03 Faculty", 79.0, 8.0, 26.0, 22.0, 0, 15, "office", None),
+            FloorRoomItem(f"GF-{tag}-BRIEF", "GF-04 Briefing", 15.0, 50.0, 28.0, 18.0, 0, 40, "lecture", None),
+            FloorRoomItem(f"GF-{tag}-MEDIA", "GF-05 Media Lab", 77.0, 50.0, 28.0, 18.0, 0, 24, "lab", None),
+        ]
+        fixtures = [
+            FloorFixtureItem(f"FIX-{bid}-F0-STAIRS", "stairs", "Stairs", 4.0, 34.0, 9.5, 12.0, 0),
+            FloorFixtureItem(f"FIX-{bid}-F0-CORRIDOR", "corridor", "GF Main Concourse", 15.5, 35.0, 89.0, 10.0, 0),
+            FloorFixtureItem(f"FIX-{bid}-F0-ELEV", "elevator", "Lift", 106.5, 34.0, 9.5, 12.0, 0),
+            FloorFixtureItem(f"FIX-{bid}-F0-ENTRANCE", "entrance", "Main Entrance", 46.0, 54.0, 28.0, 14.0, 0),
+        ]
+    return FloorLayout(0, cw, ch, g, placed, fixtures)
+
+
+def _build_upper_floor_blueprint(
+    bid: str,
+    fnum: int,
+    frooms: list[Room],
+    *,
+    g: float,
+    include_common_wing: bool = False,
+) -> FloorLayout:
+    """Build a realistic North/South Wing upper floor blueprint (1st Floor, 2nd Floor, etc.) with aligned vertical cores."""
+    cw, ch = 120.0, 80.0
+    ordered = sorted(frooms, key=lambda r: (0 if not r.is_lab else 1, -int(r.capacity), r.room_id))
+    placed: list[FloorRoomItem] = []
+    if ordered:
+        if len(ordered) == 1:
+            north, south = ordered, []
+        else:
+            mid = (len(ordered) + 1) // 2
+            north, south = ordered[:mid], ordered[mid:]
+        placed.extend(_layout_wing_rooms(north, y_pos=8.0, room_h=22.0, x_start=15.0, x_end=105.0, gap=3.0, g=g))
+        if south:
+            placed.extend(_layout_wing_rooms(south, y_pos=50.0, room_h=18.0, x_start=15.0, x_end=105.0, gap=3.0, g=g))
+        elif include_common_wing:
+            tag = re.sub(r"[^A-Za-z0-9]+", "", bid).upper()[:6] or "BLDG"
+            placed.extend([
+                FloorRoomItem(f"F{fnum}-{tag}-LOUNGE", f"{fnum}F Study Lounge", 15.0, 50.0, 42.0, 18.0, 0, 18, "seminar", None),
+                FloorRoomItem(f"F{fnum}-{tag}-WORKRM", f"{fnum}F Faculty Workroom", 61.0, 50.0, 44.0, 18.0, 0, 12, "office", None),
+            ])
+    elif include_common_wing:
+        tag = re.sub(r"[^A-Za-z0-9]+", "", bid).upper()[:6] or "BLDG"
+        placed = [
+            FloorRoomItem(f"F{fnum}-{tag}-OPEN", f"{fnum}F Seminar Suite", 15.0, 8.0, 43.0, 22.0, 0, 30, "seminar", None),
+            FloorRoomItem(f"F{fnum}-{tag}-LAB", f"{fnum}F Innovation Lab", 62.0, 8.0, 43.0, 22.0, 0, 30, "lab", None),
+            FloorRoomItem(f"F{fnum}-{tag}-LOUNGE", f"{fnum}F Study Lounge", 15.0, 50.0, 90.0, 18.0, 0, 24, "office", None),
+        ]
+
+    corr_lbl = f"{format_floor_label(fnum, short=True)} Central Corridor"
+    fixtures = [
+        FloorFixtureItem(f"FIX-{bid}-F{fnum}-STAIRS", "stairs", "Stairs", 4.0, 34.0, 9.5, 12.0, 0),
+        FloorFixtureItem(f"FIX-{bid}-F{fnum}-CORRIDOR", "corridor", corr_lbl, 15.5, 35.0, 89.0, 10.0, 0),
+        FloorFixtureItem(f"FIX-{bid}-F{fnum}-ELEV", "elevator", "Lift", 106.5, 34.0, 9.5, 12.0, 0),
+        FloorFixtureItem(f"FIX-{bid}-F{fnum}-ENTRANCE", "entrance", f"{format_floor_label(fnum, short=True)} Hall Entry", 48.0, 69.5, 24.0, 4.5, 0),
+    ]
+    return FloorLayout(fnum, cw, ch, g, placed, fixtures)
+
+
+def seed_floorplan_from_schedule(
+    schedule: SemesterSchedule,
+    *,
+    grid_size: float = 5.0,
+    include_standard_floors: bool = False,
+) -> CustomFloorPlan:
+    """Create an independent CustomFloorPlan seeded from a schedule without mutating it.
+
+    When include_standard_floors=True, guarantees every building includes GF (0), 1st Floor (1),
+    and 2nd Floor (2) with architectural wings, aligned stairs/elevators, and Ground Floor concourse.
+    """
     g = _v_float(grid_size, "grid_size", min_val=0.0)
-    cw, ch, rw, rh, mx, my = 120.0, 80.0, 12.0, 8.0, 15.0, 10.0
-    usable_w, usable_h, step = cw - 2.0 * mx - rw, 44.0 - my, (g if g > 0.0 else 5.0)
     grouped: dict[str, dict[int, list[Room]]] = {}
     for r in schedule.rooms:
         grouped.setdefault(r.building, {}).setdefault(int(r.floor), []).append(r)
 
     buildings: list[BuildingLayout] = []
     for bid in sorted(grouped):
+        floor_nums = set(grouped[bid].keys())
+        if include_standard_floors:
+            floor_nums.update(STANDARD_CAMPUS_FLOORS)
         floors: list[FloorLayout] = []
-        for fnum in sorted(grouped[bid]):
-            frooms = sorted(grouped[bid][fnum], key=lambda r: (float(r.y), float(r.x), r.room_id))
-            xs, ys = [float(r.x) for r in frooms], [float(r.y) for r in frooms]
-            min_x, span_x, min_y, span_y = min(xs), max(xs) - min(xs), min(ys), max(ys) - min(ys)
-            sx_s, sy_s = (min(1.5, usable_w / span_x) if span_x > 0.0 else 1.0), (min(1.5, usable_h / span_y) if span_y > 0.0 else 1.0)
-            placed, occupied = [], set()
-            for r in frooms:
-                raw_x = mx + (float(r.x) - min_x) * sx_s if span_x > 0.0 else (cw - rw) / 2.0
-                raw_y = my + (float(r.y) - min_y) * sy_s if span_y > 0.0 else 15.0
-                sx, sy = min(max(0.0, snap_to_grid(raw_x, g)), cw - rw), min(max(0.0, snap_to_grid(raw_y, g)), 46.0)
-                while (sx, sy) in occupied:
-                    sx = snap_to_grid(sx + max(rw + 3.0, step), g)
-                    if sx > cw - rw:
-                        sx, sy = snap_to_grid(mx, g), snap_to_grid(sy + max(rh + 2.0, step), g)
-                occupied.add((sx, sy))
-                placed.append(FloorRoomItem(f"ROOM-{r.room_id}", r.room_id, sx, sy, rw, rh, 0, int(r.capacity), "lab" if r.is_lab else "lecture", r.room_id))
-            fixtures = [
-                FloorFixtureItem(f"FIX-{bid}-F{fnum}-CORRIDOR", "corridor", "Main Corridor", snap_to_grid(10.0, g), snap_to_grid(58.0, g), 100.0, 6.0, 0),
-                FloorFixtureItem(f"FIX-{bid}-F{fnum}-ENTRANCE", "entrance", "Main Entrance", snap_to_grid(52.0, g), snap_to_grid(70.0, g), 16.0, 5.0, 0),
-            ]
-            floors.append(FloorLayout(fnum, cw, ch, g, placed, fixtures))
+        for fnum in sorted(floor_nums):
+            frooms = grouped[bid].get(fnum, [])
+            if fnum == 0:
+                floors.append(_build_ground_floor_blueprint(bid, frooms, g=g))
+            else:
+                floors.append(_build_upper_floor_blueprint(bid, fnum, frooms, g=g, include_common_wing=include_standard_floors))
         buildings.append(BuildingLayout(bid, bid, floors))
-    return CustomFloorPlan(name=f"Semester {schedule.semester_id} Custom Floor Plan", buildings=buildings)
+    return CustomFloorPlan(name=f"Semester {schedule.semester_id} Campus Floor Plan", buildings=buildings)
+
+
+def build_campus_multifloor_plan(schedule: SemesterSchedule, *, grid_size: float = 5.0) -> CustomFloorPlan:
+    """Build a complete multi-floor campus architectural plan with GF, 1st Floor, and 2nd Floor for every building."""
+    return seed_floorplan_from_schedule(schedule, grid_size=grid_size, include_standard_floors=True)
 
 
 def create_building(plan: CustomFloorPlan, *, building_id: str, name: str | None = None) -> CustomFloorPlan:
@@ -457,21 +601,26 @@ def create_editor_state(plan: CustomFloorPlan) -> FloorPlanEditorState:
     """Initialize an editor state with base/working copies and empty undo/redo stacks."""
     return _fresh_state(plan, f"Loaded custom floor plan '{plan.name}'.")
 
+MAX_FLOORPLAN_HISTORY: int = 50
+
+
 def apply_floorplan_edit(state: FloorPlanEditorState, updated_plan: CustomFloorPlan, note: str) -> FloorPlanEditorState:
-    """Commit an edited floor plan, pushing prior plan to undo_stack and clearing redo_stack."""
+    """Commit an edited floor plan, pushing prior plan to undo_stack (capped) and clearing redo_stack."""
+    new_undo = [*state.undo_stack[-(MAX_FLOORPLAN_HISTORY - 1) :], copy.deepcopy(state.plan)]
     return FloorPlanEditorState(
-        copy.deepcopy(state.base_plan), copy.deepcopy(updated_plan),
-        [*copy.deepcopy(state.undo_stack), copy.deepcopy(state.plan)], [], [*state.change_log, str(note)],
+        state.base_plan, copy.deepcopy(updated_plan),
+        new_undo, [], [*state.change_log[-99:], str(note)],
     )
 
 def _step_history(state: FloorPlanEditorState, *, undo: bool) -> FloorPlanEditorState:
     src = state.undo_stack if undo else state.redo_stack
     if not src:
         return copy.deepcopy(state)
-    rem_src = copy.deepcopy(src[:-1])
-    dst = [*copy.deepcopy(state.redo_stack if undo else state.undo_stack), copy.deepcopy(state.plan)]
+    rem_src = list(src[:-1])
+    dst_src = state.redo_stack if undo else state.undo_stack
+    dst = [*dst_src[-(MAX_FLOORPLAN_HISTORY - 1) :], copy.deepcopy(state.plan)]
     msg = "Undo: reverted last floor plan edit." if undo else "Redo: reapplied floor plan edit."
-    return FloorPlanEditorState(copy.deepcopy(state.base_plan), copy.deepcopy(src[-1]), rem_src if undo else dst, dst if undo else rem_src, [*state.change_log, msg])
+    return FloorPlanEditorState(state.base_plan, copy.deepcopy(src[-1]), rem_src if undo else dst, dst if undo else rem_src, [*state.change_log[-99:], msg])
 
 def undo_floorplan_edit(state: FloorPlanEditorState) -> FloorPlanEditorState:
     """Undo the last floor plan edit by popping undo_stack and pushing to redo_stack."""
@@ -487,18 +636,10 @@ def reset_floorplan_editor(state: FloorPlanEditorState) -> FloorPlanEditorState:
 
 
 def save_custom_floorplan(plan: CustomFloorPlan, path: str | Path = DEFAULT_CUSTOM_FLOORPLAN_PATH) -> Path:
-    """Persist a CustomFloorPlan to JSON atomically via temp file + replace."""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = target.parent / f".{target.name}.tmp"
-    try:
-        tmp_path.write_text(json.dumps(plan.to_dict(), indent=2) + "\n", encoding="utf-8")
-        tmp_path.replace(target)
-    except Exception:
-        if tmp_path.exists():
-            tmp_path.unlink()
-        raise
-    return target
+    """Persist a CustomFloorPlan to JSON atomically via unique temp file + replace."""
+    from src.config import atomic_write_text
+
+    return atomic_write_text(path, json.dumps(plan.to_dict(), indent=2) + "\n")
 
 def load_custom_floorplan(path: str | Path = DEFAULT_CUSTOM_FLOORPLAN_PATH) -> CustomFloorPlan:
     """Load and validate a CustomFloorPlan from a JSON file."""
@@ -597,10 +738,10 @@ def build_custom_floorplan_preview_figure(
         ))
 
     if not floor.rooms and not floor.fixtures:
-        fig.add_annotation(text=f"Empty canvas for {building.name} Floor {floor.floor_number}.", x=floor.width / 2.0, y=floor.height / 2.0, showarrow=False, font=dict(size=14, color="#64748B"))
-    axis = dict(dtick=floor.grid_size if floor.grid_size > 0.0 else None, showgrid=True, gridcolor="#E2E8F0", zeroline=False)
+        fig.add_annotation(text=f"Empty canvas for {building.name} {format_floor_label(floor.floor_number)}.", x=floor.width / 2.0, y=floor.height / 2.0, showarrow=False, font=dict(size=14, color="#64748B"))
+    axis = dict(dtick=floor.grid_size if floor.grid_size > 0.0 else None, showgrid=True, gridcolor="#ECEAE4", zeroline=False)
     fig.update_layout(
-        title=f"{building.name} - Floor {floor.floor_number}{suffix}", shapes=shapes,
+        title=f"{building.name} - {format_floor_label(floor.floor_number)}{suffix}", shapes=shapes,
         xaxis=dict(title="Canvas X", range=[-2.0, floor.width + 2.0], **axis),
         yaxis=dict(title="Canvas Y", range=[floor.height + 2.0, -2.0], scaleanchor="x", scaleratio=1, **axis),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0.0),
@@ -613,6 +754,7 @@ def render_floorplan_canvas(
     *, floor_layout: FloorLayout, selected_id: str | None = None,
     preview_statuses: dict[str, dict[str, Any]] | None = None, key: str = "floorplan_canvas",
     dark_mode: bool = False, read_only: bool = False, palette_mode: str = "editor",
+    light_palette: dict[str, str] | None = None, building_name: str = "",
 ) -> dict[str, Any] | None:
     """Render the zero-dependency HTML/SVG floor plan canvas (editor drag-drop or read-only live map)."""
     global _FLOORPLAN_CANVAS_COMPONENT
@@ -623,6 +765,8 @@ def render_floorplan_canvas(
     result = _FLOORPLAN_CANVAS_COMPONENT(
         floor_layout=floor_layout.to_dict(), selected_id=selected_id,
         preview_statuses=preview_statuses or {}, dark_mode=bool(dark_mode),
-        read_only=bool(read_only), palette_mode=str(palette_mode), key=key, default=None,
+        read_only=bool(read_only), palette_mode=str(palette_mode),
+        light_palette=light_palette or {}, building_name=str(building_name or ""),
+        key=key, default=None,
     )
     return result if isinstance(result, dict) else None

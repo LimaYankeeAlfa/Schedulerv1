@@ -1174,23 +1174,17 @@ def test_dashboard_dark_mode_toggle_and_chart_sync() -> None:
     at.run()
     assert len(at.exception) == 0
     assert at.session_state["ui_dark_mode"] is False
-    assert at.session_state["ui_light_tint"] == "Pure White"
+    assert "ui_light_tint" not in at.session_state
+    light_style = "\n".join(m.value for m in at.markdown if "<style>" in m.value)
+    assert "#F2F1ED" in light_style and "#EAE8E2" in light_style and "#0B6E6E" in light_style
 
-    # Switch Light Surface Tints (Warm Paper & Soft Ice-Navy) cleanly in Light Mode.
-    at.selectbox(key="ui_light_tint").set_value("Warm Paper").run()
-    assert len(at.exception) == 0
-    assert "#FAF7F2" in "\n".join(m.value for m in at.markdown if "<style>" in m.value)
-    at.selectbox(key="ui_light_tint").set_value("Soft Ice-Navy").run()
-    assert len(at.exception) == 0
-    assert "#F2F6FB" in "\n".join(m.value for m in at.markdown if "<style>" in m.value)
-
-    # Enable Midnight Navy Dark Mode and traverse Calendar and Campus Map with 0 exceptions.
+    # Enable Carbon Studio Dark Mode and traverse Calendar and Campus Map with 0 exceptions.
     at.toggle(key="ui_dark_mode").set_value(True).run()
     assert len(at.exception) == 0
     assert at.session_state["ui_dark_mode"] is True
     style_blocks = "\n".join(m.value for m in at.markdown if "<style>" in m.value)
-    assert "#0B1526" in style_blocks
-    assert "#13233D" in style_blocks
+    assert "#111312" in style_blocks
+    assert "#1C201E" in style_blocks
 
     at.radio(key="active_section").set_value("Schedules").run()
     assert len(at.exception) == 0
@@ -1232,7 +1226,8 @@ def test_dashboard_roles_teacher_availability_and_live_campus_map() -> None:
     assert allowed_sections_for_role("Student") == ("Schedules", "Campus Map")
     assert "Teacher Availability" in allowed_schedules_modes_for_role("Administrator")
     assert allowed_schedules_modes_for_role("Student") == ("Calendar View", "Teacher Availability")
-    assert allowed_campus_map_modes_for_role("Student") == ("View Live Schedule",)
+    assert allowed_campus_map_modes_for_role("Student") == ("View Live Schedule", "3D Campus View")
+    assert "Edit Floor Layout" not in allowed_campus_map_modes_for_role("Student")
 
     at = AppTest.from_file(str(_dashboard_script_path()), default_timeout=45)
     at.run()
@@ -1272,6 +1267,6 @@ def test_dashboard_roles_teacher_availability_and_live_campus_map() -> None:
     assert list(at.radio(key="active_section").options) == ["Schedules", "Campus Map"]
     at.radio(key="active_section").set_value("Campus Map").run()
     assert len(at.exception) == 0
-    assert list(at.radio(key="campus_map_mode").options) == ["View Live Schedule"]
+    assert list(at.radio(key="campus_map_mode").options) == ["View Live Schedule", "3D Campus View"]
 
     assert _snapshot_data_json_hashes() == before_hashes

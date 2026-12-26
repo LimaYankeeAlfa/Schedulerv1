@@ -286,7 +286,7 @@ def test_build_schedule_health_banner_red_yellow_green() -> None:
     assert len(red["issue_bullets"]) == 3
     assert "Class Has No Active Teacher" in red["issue_bullets"][0]
     assert "Long Empty Wait Between Classes" in red["issue_bullets"][-1]
-    assert "Fix All Problems Automatically" in red["recommended_action"]
+    assert "Fix All Problems" in red["recommended_action"]
 
     soft_only = _make_soft_only_schedule()
     yellow = build_schedule_health_banner(soft_only)
@@ -395,49 +395,42 @@ def test_admin_ux_css_and_pure_import_without_streamlit() -> None:
 
 
 def test_navy_palette_dark_mode_css_and_plotly_theme_layout() -> None:
+    from src.admin_ux import DEFAULT_LIGHT_TINT, LIGHT_SURFACE_TINTS, get_light_tint_spec
+
+    assert DEFAULT_LIGHT_TINT == "Limestone Studio"
+    assert LIGHT_SURFACE_TINTS == ("Limestone Studio",)
+    spec = get_light_tint_spec()
+    assert spec["page_bg"] == "#F2F1ED" and spec["sidebar_bg"] == "#EAE8E2" and spec["surface_bg"] == "#FBFAF8"
+
     light_css = get_admin_css(False)
     assert light_css == ADMIN_FRIENDLY_CSS
-    assert "border-bottom: 4px solid #3B679E" in light_css
-    assert "background: #EBF1F8" in light_css
-    assert "#D6E4F2" in light_css
+    assert "#F2F1ED" in light_css and "#EAE8E2" in light_css and "#FBFAF8" in light_css
+    assert "#D5D2C8" in light_css and "#E1F0EE" in light_css
 
     primary_lines = [line for line in light_css.splitlines() if 'kind="primary"' in line]
     assert primary_lines
-    assert any("#1B365D" in line for line in primary_lines)
-    assert any("#2B5082" in line for line in primary_lines)
-    assert all("#B91C1C" not in line for line in primary_lines)
-
-    red_lines = [line for line in light_css.splitlines() if "#B91C1C" in line]
-    assert len(red_lines) == 2
-    assert all((".pill-red" in line or ".health-card-red" in line) for line in red_lines)
+    assert any("#0B6E6E" in line for line in primary_lines)
+    assert any("#085555" in line for line in primary_lines)
+    assert all("#C24124" not in line for line in primary_lines)
 
     dark_css = get_admin_css(True)
     assert dark_css.startswith(ADMIN_FRIENDLY_CSS)
-    for token in ("#0B1526", "#13233D", "#60A5FA", "#1D3557", "#3B679E", "#4A7AB5", "#2A1215", "#2B210E", "#0D2818"):
+    for token in ("#111312", "#161918", "#1C201E", "#2C322F", "#0F8585", "#34B8AE", "#2F1914", "#2D230E", "#112B21"):
         assert token in dark_css
 
     light_layout = plotly_theme_layout(False)
-    assert light_layout == {
-        "paper_bgcolor": "#FFFFFF",
-        "plot_bgcolor": "#FFFFFF",
-        "font": {"color": "#0F172A"},
-    }
+    assert light_layout["paper_bgcolor"] == "#F2F1ED"
+    assert light_layout["plot_bgcolor"] == "#FBFAF8"
+    assert light_layout["font"]["color"] == "#181A19"
+    assert light_layout["hovermode"] == "x unified"
 
     dark_layout = plotly_theme_layout(True)
-    assert dark_layout["paper_bgcolor"] == "#13233D"
-    assert dark_layout["plot_bgcolor"] == "#0B1526"
-    assert dark_layout["font"]["color"] == "#F8FAFC"
-    assert dark_layout["legend"]["bordercolor"] == "#334E73"
-    assert dark_layout["xaxis"]["gridcolor"] == "#233B5E"
-    assert dark_layout["yaxis"]["gridcolor"] == "#233B5E"
-
-    warm_css = get_admin_css(False, "Warm Paper")
-    assert "#FAF7F2" in warm_css and "#F3EDE2" in warm_css and "#DDD5C7" in warm_css
-    assert plotly_theme_layout(False, "Warm Paper")["paper_bgcolor"] == "#FAF7F2"
-
-    ice_css = get_admin_css(False, "Soft Ice-Navy")
-    assert "#F2F6FB" in ice_css and "#E6EEF8" in ice_css and "#C8D8EC" in ice_css
-    assert plotly_theme_layout(False, "Soft Ice-Navy")["paper_bgcolor"] == "#F2F6FB"
+    assert dark_layout["paper_bgcolor"] == "#1C201E"
+    assert dark_layout["plot_bgcolor"] == "#111312"
+    assert dark_layout["font"]["color"] == "#F2F1ED"
+    assert dark_layout["legend"]["bordercolor"] == "#3D4541"
+    assert dark_layout["xaxis"]["gridcolor"] == "#2C322F"
+    assert dark_layout["yaxis"]["gridcolor"] == "#2C322F"
 
 
 def test_floorplan_canvas_accessibility_enhancements() -> None:

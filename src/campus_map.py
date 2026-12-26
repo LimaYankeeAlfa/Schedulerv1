@@ -16,8 +16,15 @@ from src.calendar_view import (
     _grid_theme_tokens,
     get_view_date_range,
 )
-from src.floorplan_editor import FloorLayout
+from src.floorplan_editor import (
+    CustomFloorPlan,
+    FloorLayout,
+    STANDARD_CAMPUS_FLOORS,
+    build_campus_multifloor_plan,
+    format_floor_label,
+)
 from src.models import DAYS, HOURS, Room, SemesterSchedule
+from src.config import atomic_write_text, get_public_base_url
 from src.teacher_availability import REQUEST_STATUSES, format_minutes_12h
 
 DEFAULT_CAMPUS_OPS_PATH: Path = Path("data") / "campus_ops.json"
@@ -38,39 +45,39 @@ DAILY_EVENT_KINDS: tuple[str, ...] = ("class_change", "exam", "event", "request_
 CAMPUS_LIVE_STYLES: dict[str, dict[str, str]] = {
     "empty": {
         "label": "Empty",
-        "color": "#15803D",
-        "fill": "#DCFCE7",
-        "border": "#86EFAC",
-        "dark_fill": "#12352A",
-        "dark_border": "#34D399",
-        "dark_text": "#A7F3D0",
+        "color": "#1E7A56",
+        "fill": "#E2F3EB",
+        "border": "#9ED8BD",
+        "dark_fill": "#112B21",
+        "dark_border": "#4ADE9F",
+        "dark_text": "#8AEBC2",
     },
     "in_class": {
         "label": "Class in Session",
-        "color": "#B91C1C",
-        "fill": "#FEE2E2",
-        "border": "#FCA5A5",
-        "dark_fill": "#3B1D22",
-        "dark_border": "#EF4444",
-        "dark_text": "#FECACA",
+        "color": "#0B6E6E",
+        "fill": "#E1F0EE",
+        "border": "#A7D7D2",
+        "dark_fill": "#122D2C",
+        "dark_border": "#34B8AE",
+        "dark_text": "#88DCD5",
     },
     "ending_soon": {
         "label": "Ends in < 15 min",
-        "color": "#B45309",
-        "fill": "#FEF3C7",
-        "border": "#FCD34D",
-        "dark_fill": "#3B2A14",
-        "dark_border": "#FBBF24",
-        "dark_text": "#FDE68A",
+        "color": "#9A6300",
+        "fill": "#FAF0D7",
+        "border": "#E8C97E",
+        "dark_fill": "#2D230E",
+        "dark_border": "#EAB348",
+        "dark_text": "#F7D78C",
     },
     "locked": {
         "label": "Locked / Maintenance / Restricted",
-        "color": "#475569",
-        "fill": "#E2E8F0",
-        "border": "#94A3B8",
-        "dark_fill": "#1E293B",
-        "dark_border": "#64748B",
-        "dark_text": "#CBD5E1",
+        "color": "#626763",
+        "fill": "#E6E4DD",
+        "border": "#C5C2B7",
+        "dark_fill": "#242A27",
+        "dark_border": "#48514C",
+        "dark_text": "#B5B4AC",
     },
 }
 
@@ -242,7 +249,7 @@ class CampusOpsStore:
     room_locks: list[RoomLockOverride] = field(default_factory=list)
     daily_events: list[DailyRoomEvent] = field(default_factory=list)
     classroom_requests: list[ClassroomRequest] = field(default_factory=list)
-    base_url: str = "http://localhost:8501"
+    base_url: str = field(default_factory=get_public_base_url)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -260,7 +267,7 @@ class CampusOpsStore:
             room_locks=[RoomLockOverride.from_dict(x) for x in d.get("room_locks", [])],
             daily_events=[DailyRoomEvent.from_dict(x) for x in d.get("daily_events", [])],
             classroom_requests=[ClassroomRequest.from_dict(x) for x in d.get("classroom_requests", [])],
-            base_url=str(d.get("base_url", "http://localhost:8501")),
+            base_url=str(d.get("base_url") or get_public_base_url()),
         )
 
 
@@ -285,26 +292,18 @@ def seed_default_campus_ops(schedule: SemesterSchedule) -> CampusOpsStore:
 
 
 def ensure_campus_ops_for_schedule(store: CampusOpsStore, schedule: SemesterSchedule) -> CampusOpsStore:
+    missing = [r for r in schedule.rooms if r.room_id not in store.room_equipment]
+    if not missing:
+        return store
     out = copy.deepcopy(store)
-    for r in schedule.rooms:
-        if r.room_id not in out.room_equipment:
-            out.room_equipment[r.room_id] = _default_equipment_for_room(r)
+    for r in missing:
+        out.room_equipment[r.room_id] = _default_equipment_for_room(r)
     return out
 
 
 def save_campus_ops(store: CampusOpsStore, path: str | Path = DEFAULT_CAMPUS_OPS_PATH) -> Path:
     """Persist CampusOpsStore atomically to JSON."""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.parent / f".{target.name}.tmp"
-    try:
-        tmp.write_text(json.dumps(store.to_dict(), indent=2) + "\n", encoding="utf-8")
-        tmp.replace(target)
-    except Exception:
-        if tmp.exists():
-            tmp.unlink()
-        raise
-    return target
+    return atomic_write_text(path, json.dumps(store.to_dict(), indent=2) + "\n")
 
 
 def load_campus_ops(
@@ -476,7 +475,7 @@ def evaluate_room_live_status(
         end_lbl = format_minutes_12h(cur["end_min"])
         is_ending = 0 < remaining < 15
         st_key = "ending_soon" if is_ending else "in_class"
-        sub = f"{cur['course_code']} · {remaining}m left" if is_ending else f"{cur['course_code']} · Ends {end_lbl}"
+        sub = f"{cur['course_code']} · {remaining}m left" if is_ending else f"{cur['course_code']} · {end_lbl}"
         headline = (
             f"{cur['course_code']} ({cur['instructor_name']}) — ends at {end_lbl} ({remaining} min left)"
             if is_ending
@@ -520,6 +519,54 @@ def evaluate_room_live_status(
     }
 
 
+def list_campus_buildings_and_floors(schedule: SemesterSchedule) -> dict[str, list[int]]:
+    """Return every building mapped to sorted floor levels including GF (0), 1st Floor (1), and 2nd Floor (2)."""
+    floors_by_bldg: dict[str, set[int]] = {}
+    for room in schedule.rooms:
+        floors_by_bldg.setdefault(room.building, set(STANDARD_CAMPUS_FLOORS)).add(int(room.floor))
+    return {b: sorted(floors_by_bldg[b]) for b in sorted(floors_by_bldg)}
+
+
+def summarize_building_floors(
+    schedule: SemesterSchedule,
+    store: CampusOpsStore,
+    building: str,
+    target_date: date,
+    target_min: int,
+    *,
+    plan: CustomFloorPlan | None = None,
+    special_events: list[SpecialDateEvent] | None = None,
+) -> list[dict[str, Any]]:
+    """Return live per-floor status counts across GF, 1st Floor, and 2nd Floor (plus any extra floors) for a building."""
+    active_plan = plan if plan is not None else build_campus_multifloor_plan(schedule)
+    bldg_obj = next((b for b in active_plan.buildings if b.building_id == building), None)
+    bldg_floors = list_campus_buildings_and_floors(schedule).get(building, list(STANDARD_CAMPUS_FLOORS))
+    if bldg_obj is not None:
+        bldg_floors = sorted(set(bldg_floors) | {int(fl.floor_number) for fl in bldg_obj.floors})
+
+    rows: list[dict[str, Any]] = []
+    for fnum in bldg_floors:
+        sched_rooms = [r for r in schedule.rooms if r.building == building and int(r.floor) == int(fnum)]
+        fl_obj = next((fl for fl in bldg_obj.floors if int(fl.floor_number) == int(fnum)), None) if bldg_obj else None
+        visual_facilities = sum(1 for rm in (fl_obj.rooms if fl_obj else []) if not rm.linked_room_id)
+        counts = {k: 0 for k in ROOM_LIVE_STATUSES}
+        for rm in sched_rooms:
+            st_info = evaluate_room_live_status(schedule, store, rm.room_id, target_date, target_min, special_events=special_events)
+            counts[st_info["status"]] = counts.get(st_info["status"], 0) + 1
+        rows.append({
+            "floor": int(fnum),
+            "label": format_floor_label(fnum),
+            "short_label": format_floor_label(fnum, short=True),
+            "classroom_count": len(sched_rooms),
+            "facility_count": int(visual_facilities),
+            "empty": counts["empty"],
+            "in_class": counts["in_class"],
+            "ending_soon": counts["ending_soon"],
+            "locked": counts["locked"],
+        })
+    return rows
+
+
 def build_campus_svg_overlays(
     schedule: SemesterSchedule,
     store: CampusOpsStore,
@@ -529,12 +576,23 @@ def build_campus_svg_overlays(
     *,
     special_events: list[SpecialDateEvent] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Build per-room 4-color live SVG status overlays for floorplan_canvas in read-only live mode."""
+    """Build per-room live SVG status overlays for floorplan_canvas in read-only live mode (classrooms + GF facilities)."""
     room_ids = {r.room_id for r in schedule.rooms}
     overlays: dict[str, dict[str, Any]] = {}
     for item in floor_layout.rooms:
         rid = item.linked_room_id or item.name
         if rid not in room_ids:
+            if not item.linked_room_id:
+                st_emp = CAMPUS_LIVE_STYLES["empty"]
+                overlays[item.item_id] = {
+                    "status": "empty",
+                    "label": "Open Facility",
+                    "color": st_emp["color"],
+                    "fill": st_emp["fill"],
+                    "sublabel": f"{item.room_type.title()} · {int(item.capacity)} seats",
+                    "headline": f"Common campus space ({item.room_type.title()}, {int(item.capacity)} seats) — click to inspect",
+                    "capacity": int(item.capacity),
+                }
             continue
         info = evaluate_room_live_status(schedule, store, rid, target_date, target_min, special_events=special_events)
         payload = {
@@ -635,6 +693,13 @@ def set_room_lock(
 def clear_room_locks(store: CampusOpsStore, room_id: str) -> CampusOpsStore:
     out = copy.deepcopy(store)
     out.room_locks = [lk for lk in out.room_locks if lk.room_id != room_id]
+    return out
+
+
+def remove_room_lock(store: CampusOpsStore, lock_id: str) -> CampusOpsStore:
+    """Remove a single room lock or maintenance block by its lock_id."""
+    out = copy.deepcopy(store)
+    out.room_locks = [lk for lk in out.room_locks if lk.lock_id != lock_id]
     return out
 
 
@@ -794,7 +859,7 @@ def build_room_schedule_grid_html(
     selected_date: date,
     target_min: int | None = None,
     dark_mode: bool = False,
-    light_tint: str = "Pure White",
+    light_tint: str = "Cloud Frost",
     special_events: list[SpecialDateEvent] | None = None,
 ) -> str:
     """Build a pastel Daily or Weekly classroom schedule grid honoring daily overrides and locks."""
@@ -815,73 +880,107 @@ def build_room_schedule_grid_html(
         f"<div class='sg-day-sub'>{d.strftime('%b %d')}</div></div>"
         for d in dates
     ]
+    time_marker_html = ""
+    if target_min is not None:
+        clamped = max(_MIN_MINUTE, min(_MAX_MINUTE, int(target_min)))
+        m_top = ((clamped - _MIN_MINUTE) / 60.0) * row_h
+        time_marker_html = f"<div class='cm-now-gutter' style='top:{m_top:.1f}px;'>{format_minutes_12h(clamped)}</div>"
+
     time_html = "".join(
-        f"<div class='sg-time-slot' style='height:{row_h}px;'>{format_minutes_12h(h * 60).replace(':00 ', ' ')}</div>"
+        f"<div class='cm-time-slot' style='height:{row_h}px;'>{format_minutes_12h(h * 60).replace(':00 ', ' ')}</div>"
         for h in hours[:-1]
-    ) + f"<div class='sg-time-end'>{format_minutes_12h(hours[-1] * 60).replace(':00 ', ' ')}</div>"
+    ) + f"<div class='cm-time-end'>{format_minutes_12h(hours[-1] * 60).replace(':00 ', ' ')}</div>{time_marker_html}"
 
     cols_html: list[str] = []
     for d in dates:
-        hour_lines = "".join(f"<div class='sg-hour-cell' style='height:{row_h}px;'></div>" for _ in range(len(hours) - 1))
+        hour_lines = "".join(f"<div class='cm-hour-cell' style='height:{row_h}px;'></div>" for _ in range(len(hours) - 1))
         timeline = resolve_room_day_timeline(schedule, store, room_id, d, special_events=special_events)
-        cards: list[str] = []
-        for it in timeline:
-            is_ovr = bool(it["is_override"])
-            if is_ovr:
-                fill, border, t_col = ("#2B2340", "#7C5CBF", "#EDE9FE") if dark_mode else ("#E3DCEB", "#B9ABC8", "#2D234A")
+        # Cluster overlapping room events into side-by-side lanes so nothing is hidden
+        ordered_tl = sorted(timeline, key=lambda x: (int(x["start_min"]), int(x["end_min"])))
+        clusters: list[list[dict[str, Any]]] = []
+        cur_cl: list[dict[str, Any]] = []
+        cl_end = -1
+        for it in ordered_tl:
+            if not cur_cl or int(it["start_min"]) < cl_end:
+                cur_cl.append(it)
+                cl_end = max(cl_end, int(it["end_min"]))
             else:
-                fill, border, t_col = ("#18304D", "#3B679E", "#F8FAFC") if dark_mode else ("#D6E2EE", "#A3BCD4", "#102A4C")
-            top_px = max(0.0, ((it["start_min"] - _MIN_MINUTE) / 60.0) * row_h) + 2
-            h_px = max(24.0, ((it["end_min"] - it["start_min"]) / 60.0) * row_h - 4)
-            rng = f"{format_minutes_12h(it['start_min'])} - {format_minutes_12h(it['end_min'])}"
-            dashed = "border-style:dashed;" if is_ovr else ""
-            cards.append(
-                f"<div class='sg-card' title='{_html.escape(it['title'], quote=True)}' style='top:{top_px:.1f}px;height:{h_px:.1f}px;"
-                f"left:4px;width:calc(100% - 8px);background:{fill};border:1px solid {border};{dashed}'>"
-                f"<div class='sg-card-title' style='color:{t_col};'>{_html.escape(it['course_code'])}</div>"
-                f"<div class='sg-card-sub' style='color:{t_col};opacity:0.86;'>{_html.escape(rng + ' · ' + it['instructor_name'])}</div></div>"
-            )
+                clusters.append(cur_cl)
+                cur_cl = [it]
+                cl_end = int(it["end_min"])
+        if cur_cl:
+            clusters.append(cur_cl)
+        cards: list[str] = []
+        for cl in clusters:
+            lane_ends: list[int] = []
+            placed: list[tuple[dict[str, Any], int]] = []
+            for it in cl:
+                ln = next((i for i, end_m in enumerate(lane_ends) if end_m <= int(it["start_min"])), None)
+                if ln is None:
+                    ln = len(lane_ends)
+                    lane_ends.append(int(it["end_min"]))
+                else:
+                    lane_ends[ln] = int(it["end_min"])
+                placed.append((it, ln))
+            n_lanes = max(1, len(lane_ends))
+            for it, ln in placed:
+                is_ovr = bool(it["is_override"])
+                if is_ovr:
+                    fill, border, t_col = ("#182D35", "#82C7DE", "#D5EEF6") if dark_mode else ("#E3EEF4", "#235669", "#153642")
+                else:
+                    fill, border, t_col = ("#122D2C", "#34B8AE", "#F2F1ED") if dark_mode else ("#E1F0EE", "#0B6E6E", "#103B3B")
+                top_px = max(0.0, ((it["start_min"] - _MIN_MINUTE) / 60.0) * row_h) + 2
+                h_px = max(26.0, ((it["end_min"] - it["start_min"]) / 60.0) * row_h - 4)
+                left_pct = (ln / n_lanes) * 100.0
+                width_pct = 100.0 / n_lanes
+                rng = f"{format_minutes_12h(it['start_min'])} - {format_minutes_12h(it['end_min'])}"
+                dashed = "border-style:dashed;" if is_ovr else ""
+                title_txt = it["title"] if view_mode == "Daily" else it["course_code"]
+                cards.append(
+                    f"<div class='cm-card' title='{_html.escape(it['title'], quote=True)}' style='top:{top_px:.1f}px;height:{h_px:.1f}px;"
+                    f"left:calc({left_pct:.2f}% + 3px);width:calc({width_pct:.2f}% - 6px);background:{fill};border:1px solid {line_col};border-left:3.5px solid {border};{dashed}'>"
+                    f"<div class='cm-card-title' style='color:{t_col};'>{_html.escape(title_txt)}</div>"
+                    f"<div class='cm-card-sub' style='color:{t_col};opacity:0.86;'>{_html.escape(rng + ' · ' + it['instructor_name'])}</div></div>"
+                )
         marker_html = ""
         if target_min is not None and d == selected_date:
             clamped = max(_MIN_MINUTE, min(_MAX_MINUTE, int(target_min)))
             m_top = ((clamped - _MIN_MINUTE) / 60.0) * row_h
-            marker_html = (
-                f"<div class='sg-now-line' style='top:{m_top:.1f}px;'>"
-                f"<span class='sg-now-tag'>{format_minutes_12h(clamped)}</span></div>"
-            )
+            marker_html = f"<div class='cm-now-line' style='top:{m_top:.1f}px;'><span class='cm-now-dot'></span></div>"
         col_bg = f"background:{today_bg};" if d == selected_date else ""
-        cols_html.append(f"<div class='sg-day-col' style='height:{total_h}px;{col_bg}'>{hour_lines}{''.join(cards)}{marker_html}</div>")
+        cols_html.append(f"<div class='cm-day-col' style='height:{total_h + 20}px;{col_bg}'>{hour_lines}{''.join(cards)}{marker_html}</div>")
 
-    reg_fill, reg_bd = ("#18304D", "#3B679E") if dark_mode else ("#D6E2EE", "#A3BCD4")
-    ovr_fill, ovr_bd = ("#2B2340", "#7C5CBF") if dark_mode else ("#E3DCEB", "#B9ABC8")
+    reg_fill, reg_bd = ("#122D2C", "#34B8AE") if dark_mode else ("#E1F0EE", "#0B6E6E")
+    ovr_fill, ovr_bd = ("#182D35", "#82C7DE") if dark_mode else ("#E3EEF4", "#235669")
     return f"""<style>
-.sg-frame {{ background:{frame_bg}; padding:9px; border-radius:16px; box-shadow:{shadow}; margin:6px 0 12px; }}
-.sg-shell {{ background:{card_bg}; border-radius:11px; overflow:hidden; border:1px solid {line_col}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }}
-.sg-hdr-row {{ display:grid; grid-template-columns:{grid_tpl}; background:{hdr_bg}; border-bottom:1px solid {line_col}; }}
-.sg-corner {{ border-right:1px solid {line_col}; }}
-.sg-day-hdr {{ text-align:center; padding:8px 4px; font-size:12px; font-weight:700; color:{hdr_txt}; border-right:1px solid {line_col}; }}
-.sg-day-hdr:last-child {{ border-right:none; }}
-.sg-day-sub {{ font-size:11px; font-weight:500; color:{sub_txt}; }}
-.sg-body {{ display:grid; grid-template-columns:{grid_tpl}; }}
-.sg-time-col {{ border-right:1px solid {line_col}; position:relative; background:{card_bg}; }}
-.sg-time-slot {{ padding:3px 8px 0 0; text-align:right; font-size:11px; font-weight:600; color:{time_txt}; border-bottom:1px solid {line_col}; box-sizing:border-box; }}
-.sg-time-end {{ position:absolute; right:8px; bottom:3px; font-size:10.5px; font-weight:600; color:{time_txt}; }}
-.sg-day-col {{ position:relative; border-right:1px solid {line_col}; box-sizing:border-box; }}
-.sg-day-col:last-child {{ border-right:none; }}
-.sg-hour-cell {{ border-bottom:1px solid {line_col}; box-sizing:border-box; }}
-.sg-card {{ position:absolute; border-radius:8px; padding:4px 7px; box-sizing:border-box; overflow:hidden; }}
-.sg-card-title {{ font-size:12px; font-weight:700; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
-.sg-card-sub {{ font-size:10.5px; font-weight:500; line-height:1.22; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
-.sg-now-line {{ position:absolute; left:0; right:0; border-top:2px dashed #B91C1C; z-index:15; pointer-events:none; }}
-.sg-now-tag {{ position:absolute; right:4px; top:-15px; background:#B91C1C; color:#FFFFFF; font-size:9.5px; font-weight:700; padding:1px 6px; border-radius:999px; }}
-.sg-legend {{ display:flex; flex-wrap:wrap; justify-content:center; gap:10px 18px; padding:8px 12px; background:{hdr_bg}; border-top:1px solid {line_col}; font-size:11.5px; font-weight:600; color:{time_txt}; }}
-.sg-leg-item {{ display:inline-flex; align-items:center; gap:6px; }}
-.sg-leg-swatch {{ width:13px; height:13px; border-radius:4px; border:1px solid; display:inline-block; }}
+.cm-frame {{ background:{frame_bg}; padding:0; border-radius:12px; box-shadow:{shadow}; margin:4px 0 10px; }}
+.cm-shell {{ background:{card_bg}; border-radius:12px; overflow:hidden; border:1px solid {line_col}; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }}
+.cm-hdr-row {{ display:grid; background:{hdr_bg}; border-bottom:1px solid {line_col}; }}
+.cm-corner {{ border-right:1px solid {line_col}; }}
+.cm-day-hdr {{ text-align:center; padding:8px 4px; font-size:12px; font-weight:700; color:{hdr_txt}; border-right:1px solid {line_col}; }}
+.cm-day-hdr:last-child {{ border-right:none; }}
+.cm-day-sub {{ font-size:11px; font-weight:500; color:{sub_txt}; }}
+.cm-body {{ display:grid; }}
+.cm-time-col {{ border-right:1px solid {line_col}; position:relative; background:{card_bg}; }}
+.cm-time-slot {{ padding:3px 8px 0 0; text-align:right; font-size:11px; font-weight:600; color:{time_txt}; border-bottom:1px solid {line_col}; box-sizing:border-box; font-variant-numeric:tabular-nums; }}
+.cm-time-end {{ height:20px; padding:2px 8px 0 0; text-align:right; font-size:10.5px; font-weight:600; color:{sub_txt}; box-sizing:border-box; font-variant-numeric:tabular-nums; }}
+.cm-now-gutter {{ position:absolute; right:3px; transform:translateY(-50%); background:#C24124; color:#FFFFFF; font-size:9px; font-weight:700; padding:1px 5px; border-radius:4px; z-index:20; white-space:nowrap; font-variant-numeric:tabular-nums; }}
+.cm-day-col {{ position:relative; border-right:1px solid {line_col}; box-sizing:border-box; }}
+.cm-day-col:last-child {{ border-right:none; }}
+.cm-hour-cell {{ border-bottom:1px solid {line_col}; box-sizing:border-box; }}
+.cm-card {{ position:absolute; border-radius:6px; padding:4px 8px; box-sizing:border-box; overflow:hidden; }}
+.cm-card-title {{ font-size:12px; font-weight:600; line-height:1.22; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.cm-card-sub {{ font-size:10.5px; font-weight:500; line-height:1.22; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }}
+.cm-now-line {{ position:absolute; left:0; right:0; border-top:1.5px solid #C24124; z-index:15; pointer-events:none; }}
+.cm-now-dot {{ position:absolute; left:-4px; top:-4px; width:7px; height:7px; border-radius:50%; background:#C24124; }}
+.cm-legend {{ display:flex; flex-wrap:wrap; justify-content:center; gap:10px 18px; padding:8px 12px; background:{hdr_bg}; border-top:1px solid {line_col}; font-size:11.5px; font-weight:600; color:{time_txt}; }}
+.cm-leg-item {{ display:inline-flex; align-items:center; gap:6px; }}
+.cm-leg-swatch {{ width:13px; height:13px; border-radius:4px; border:1px solid; display:inline-block; }}
 </style>
-<div class='sg-frame'><div class='sg-shell'>
-<div class='sg-hdr-row'>{''.join(hdrs)}</div>
-<div class='sg-body'><div class='sg-time-col' style='height:{total_h}px;'>{time_html}</div>{''.join(cols_html)}</div>
-<div class='sg-legend'>
-<span class='sg-leg-item'><span class='sg-leg-swatch' style='background:{reg_fill};border-color:{reg_bd};'></span>Regular Semester Class</span>
-<span class='sg-leg-item'><span class='sg-leg-swatch' style='background:{ovr_fill};border-color:{ovr_bd};border-style:dashed;'></span>Daily Override / Event / Exam</span>
+<div class='cm-frame'><div class='cm-shell'>
+<div class='cm-hdr-row' style='grid-template-columns:{grid_tpl};'>{''.join(hdrs).replace('sg-', 'cm-')}</div>
+<div class='cm-body' style='grid-template-columns:{grid_tpl};'><div class='cm-time-col' style='height:{total_h + 20}px;'>{time_html}</div>{''.join(cols_html)}</div>
+<div class='cm-legend'>
+<span class='cm-leg-item'><span class='cm-leg-swatch' style='background:{reg_fill};border-color:{reg_bd};'></span>Regular Semester Class</span>
+<span class='cm-leg-item'><span class='cm-leg-swatch' style='background:{ovr_fill};border-color:{ovr_bd};border-style:dashed;'></span>Daily Override / Event / Exam</span>
 </div></div></div>"""

@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Campus Architectural Model</title>
+  <style>
+    :root {
+      --bg: #eae8e2;
+      --surface: #fbfaf8;
+      --sheet: #efece5;
+      --border: #d5d2c8;
+      --border-strong: #b5b0a3;
+      --accent: #0b6e6e;
+      --accent-tint: #e1f0ee;
+      --text: #181a19;
+      --text-muted: #4e534f;
+      --glass: rgba(251, 250, 248, 0.88);
+      --glass-border: rgba(24, 26, 25, 0.11);
+      --shadow: 0 10px 26px -8px rgba(24, 26, 25, 0.18), 0 2px 6px -2px rgba(24, 26, 25, 0.06);
+    }
+    body.dark {
+      --bg: #161918;
+      --surface: #1c201e;
+      --sheet: #111312;
+      --border: #2c322f;
+      --border-strong: #3d4541;
+      --accent: #34b8ae;
+      --accent-tint: #122d2c;
+      --text: #f2f1ed;
+      --text-muted: #b5b4ac;
+      --glass: rgba(28, 32, 30, 0.88);
+      --glass-border: rgba(242, 241, 237, 0.11);
+      --shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.62);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; background: transparent; color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none; -webkit-user-select: none; overflow: hidden;
+    }
+    .c3d-wrapper {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 2px 10px rgba(24, 26, 25, 0.05);
+    }
+    .c3d-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 10px 14px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .c3d-tb-left, .c3d-tb-right {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .c3d-title {
+      font-weight: 700; font-size: 13.5px; letter-spacing: -0.015em; color: var(--text);
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    .c3d-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 9px; border-radius: 999px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+      background: var(--accent-tint); color: var(--accent);
+      border: 1px solid var(--border);
+    }
+    .c3d-seg {
+      display: inline-flex; align-items: center; gap: 2px;
+      padding: 2px; border-radius: 8px;
+      background: var(--bg); border: 1px solid var(--border);
+    }
+    .c3d-btn {
+      appearance: none; -webkit-appearance: none;
+      border: none; background: transparent; color: var(--text-muted);
+      font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 6px;
+      cursor: pointer; transition: background 120ms ease, color 120ms ease;
+      white-space: nowrap;
+    }
+    .c3d-btn:hover { background: rgba(11, 110, 110, 0.12); color: var(--accent); }
+    .c3d-btn.active {
+      background: var(--surface); color: var(--accent);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+    body.dark .c3d-btn.active { background: #242a27; color: #34b8ae; }
+    .c3d-explode {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 3px 10px; border-radius: 8px;
+      background: var(--bg); border: 1px solid var(--border);
+      font-size: 12px; font-weight: 600; color: var(--text-muted);
+    }
+    .c3d-explode input[type="range"] {
+      width: 78px; accent-color: var(--accent); cursor: pointer; margin: 0;
+    }
+    .c3d-explode-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px; min-width: 30px; text-align: right; color: var(--text);
+    }
+    .c3d-stage {
+      position: relative; width: 100%; height: 540px;
+      background: var(--sheet); overflow: hidden;
+    }
+    canvas#c3d-canvas {
+      display: block; width: 100%; height: 100%;
+      cursor: grab; touch-action: none; outline: none;
+    }
+    canvas#c3d-canvas.dragging { cursor: grabbing; }
+    canvas#c3d-canvas.hovering { cursor: pointer; }
+    .c3d-hint {
+      position: absolute; left: 14px; top: 12px; z-index: 15;
+      padding: 4px 10px; border-radius: 999px;
+      background: var(--glass); border: 1px solid var(--glass-border);
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      font-size: 11.5px; font-weight: 500; color: var(--text-muted);
+      pointer-events: none;
+    }
+    .c3d-dock {
+      position: absolute; right: 16px; bottom: 16px; z-index: 25;
+      display: inline-flex; align-items: center; gap: 2px; padding: 4px 6px;
+      border-radius: 12px;
+      background: var(--glass); border: 1px solid var(--glass-border);
+      backdrop-filter: blur(12px) saturate(150%); -webkit-backdrop-filter: blur(12px) saturate(150%);
+      box-shadow: var(--shadow);
+    }
+    .c3d-dock-btn {
+      appearance: none; -webkit-appearance: none;
+      border: none; background: transparent; color: var(--text);
+      font-size: 13px; font-weight: 700; padding: 4px 8px; border-radius: 7px;
+      cursor: pointer; line-height: 1.2; transition: background 120ms ease;
+    }
+    .c3d-dock-btn:hover { background: rgba(11, 110, 110, 0.14); color: var(--accent); }
+    .c3d-dock-pct {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px; font-weight: 600; color: var(--text-muted);
+      min-width: 42px; text-align: center; font-variant-numeric: tabular-nums;
+    }
+    .c3d-dock-sep { width: 1px; height: 16px; background: var(--border); margin: 0 2px; }
+    .c3d-tooltip {
+      position: absolute; pointer-events: none; z-index: 40; display: none;
+      width: 264px; padding: 10px 12px; border-radius: 11px;
+      background: var(--glass); color: var(--text);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--glass-border); box-shadow: var(--shadow);
+      font-size: 12px; line-height: 1.38;
+    }
+    .c3d-tt-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+    .c3d-tt-title { font-weight: 700; font-size: 13.5px; color: var(--text); }
+    .c3d-tt-pill { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+    .c3d-tt-meta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px; color: var(--text-muted); margin-bottom: 4px;
+    }
+    .c3d-tt-sub { font-size: 11.5px; font-weight: 500; color: var(--text); }
+    .c3d-tt-bar { height: 4px; border-radius: 999px; background: var(--border); overflow: hidden; margin-top: 7px; }
+    .c3d-tt-bar-fill { height: 100%; border-radius: 999px; }
+    .c3d-tt-foot { font-size: 10.5px; color: var(--text-muted); margin-top: 5px; }
+    .c3d-legend {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px 16px; padding: 9px 14px;
+      background: var(--bg); border-top: 1px solid var(--border);
+      font-size: 12px; color: var(--text-muted);
+    }
+    .c3d-legend-items { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 15px; }
+    .c3d-leg-item { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+    .c3d-swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0, 0, 0, 0.16); }
+    .c3d-cam-readout {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body>
+  <div class="c3d-wrapper" id="c3d-root">
+    <div class="c3d-toolbar">
+      <div class="c3d-tb-left">
+        <span class="c3d-title">3D Campus Architectural Model</span>
+        <span class="c3d-pill" id="c3d-meta-pill">4 Buildings · 3 Floors</span>
+      </div>
+      <div class="c3d-tb-right">
+        <label class="c3d-explode" title="Lift floor levels apart vertically to inspect interior classrooms">
+          <span>Explode</span>
+          <input type="range" id="c3d-explode-slider" min="0" max="100" step="5" value="0" />
+          <span class="c3d-explode-val" id="c3d-explode-val">0%</span>
+        </label>
+        <div class="c3d-seg" role="group" aria-label="3D Camera Presets">
+          <button type="button" class="c3d-btn active" data-preset="aerial">Aerial</button>
+          <button type="button" class="c3d-btn" data-preset="iso">Iso</button>
+          <button type="button" class="c3d-btn" data-preset="quad">Quad</button>
+          <button type="button" class="c3d-btn" data-preset="top">Top</button>
+          <button type="button" class="c3d-btn" id="c3d-orbit-btn" title="Toggle gentle 360-degree turntable orbit">Orbit</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="c3d-stage" id="c3d-stage">
+      <canvas id="c3d-canvas" tabindex="0" aria-label="Interactive 3D Campus Visualization"></canvas>
+      <div class="c3d-hint" id="c3d-hint">Drag to rotate · Shift+drag to pan · Scroll to zoom · Click any room to inspect</div>
+      <div class="c3d-tooltip" id="c3d-tooltip"></div>
+      <div class="c3d-dock" aria-label="3D Zoom Controls">
+        <button type="button" class="c3d-dock-btn" id="c3d-zoom-out" title="Zoom out">−</button>
+        <span class="c3d-dock-pct" id="c3d-zoom-pct">100%</span>
+        <button type="button" class="c3d-dock-btn" id="c3d-zoom-in" title="Zoom in">+</button>
+        <span class="c3d-dock-sep"></span>
+        <button type="button" class="c3d-dock-btn" id="c3d-zoom-fit" title="Reset camera to fit campus">Fit</button>
+      </div>
+    </div>
+
+    <div class="c3d-legend">
+      <div class="c3d-legend-items">
+        <span class="c3d-leg-item"><span class="c3d-swatch" id="sw-empty" style="background:#7CC7A4;"></span>Empty</span>
+        <span class="c3d-leg-item"><span class="c3d-swatch" id="sw-in-class" style="background:#2D9B96;"></span>Class in Session</span>
+        <span class="c3d-leg-item"><span class="c3d-swatch" id="sw-ending" style="background:#E3AD4F;"></span>Ends &lt; 15 min</span>
+        <span class="c3d-leg-item"><span class="c3d-swatch" id="sw-conflict" style="background:#E26B4F;"></span>Conflict</span>
+        <span class="c3d-leg-item"><span class="c3d-swatch" id="sw-locked" style="background:#B5B3AA;"></span>Locked / Closed</span>
+        <span class="c3d-leg-item"><span class="c3d-swatch" id="sw-facility" style="background:#D8D4C7;"></span>GF Facility</span>
+      </div>
+      <span class="c3d-cam-readout" id="c3d-cam-readout">Yaw -38° · Tilt 36°</span>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const rootEl = document.getElementById("c3d-root");
+      const stageEl = document.getElementById("c3d-stage");
+      const canvas = document.getElementById("c3d-canvas");
+      const ctx = canvas.getContext("2d");
+      const tooltipEl = document.getElementById("c3d-tooltip");
+      const metaPillEl = document.getElementById("c3d-meta-pill");
+      const explodeSlider = document.getElementById("c3d-explode-slider");
+      const explodeValEl = document.getElementById("c3d-explode-val");
+      const zoomPctEl = document.getElementById("c3d-zoom-pct");
+      const camReadoutEl = document.getElementById("c3d-cam-readout");
+      const orbitBtn = document.getElementById("c3d-orbit-btn");
+
+      let scene = null;
+      let seq = 0;
+      let lastFrameH = 0;
+      let rafId = null;
+      let autoOrbit = false;
+      let hoveredHit = null;
+      let hitPolygons = [];
+      let lastFocusKey = "__init__";
+
+      const PRESETS = {
+        aerial: { yaw: -38, pitch: 36, zoom: 0.78 },
+        iso:    { yaw: -45, pitch: 35.26, zoom: 0.80 },
+        quad:   { yaw: 20,  pitch: 24, zoom: 0.90 },
+        top:    { yaw: 0,   pitch: 80, zoom: 0.80 },
+      };
+
+      const cam = {
+        yaw: -38, pitch: 36, zoom: 0.78,
+        targetX: 0, targetY: 0, targetZ: 18,
+        panX: 0, panY: 10,
+      };
+      let animTarget = null;
+      let explodeRatio = 0.0;
+      let explodeAnimTarget = null;
+
+      let dragMode = null;
+      let dragStart = { x: 0, y: 0, yaw: 0, pitch: 0, panX: 0, panY: 0, moved: false };
+
+      function post(type, payload) {
+        window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, payload || {}), "*");
+      }
+
+      function syncHeight() {
+        const h = Math.max(610, Math.ceil(rootEl.getBoundingClientRect().height) + 8);
+        if (Math.abs(h - lastFrameH) >= 2) {
+          lastFrameH = h;
+          post("streamlit:setFrameHeight", { height: h });
+        }
+      }
+
+      function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+      function deg2rad(d) { return d * Math.PI / 180; }
+
+      function escapeHtml(s) {
+        return String(s == null ? "" : s)
+          .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+      }
+
+      function resizeCanvas() {
+        const rect = stageEl.getBoundingClientRect();
+        const w = Math.max(320, Math.floor(rect.width));
+        const h = Math.max(360, Math.floor(rect.height));
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+          canvas.width = Math.floor(w * dpr);
+          canvas.height = Math.floor(h * dpr);
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { w: w, h: h };
+      }
+
+      // True 3D camera projection: world (x, y, z) -> screen (sx, sy, depth)
+      // x = East, y = South, z = Up
+      function makeProjector(w, h) {
+        const yawR = deg2rad(cam.yaw);
+        const pitchR = deg2rad(cam.pitch);
+        const cosY = Math.cos(yawR), sinY = Math.sin(yawR);
+        const cosP = Math.cos(pitchR), sinP = Math.sin(pitchR);
+
+        const baseScale = Math.min(w / 440, h / 300) * cam.zoom;
+        const focal = 1150;
+        const camDist = 660;
+        const cx = w * 0.5 + cam.panX;
+        const cy = h * 0.54 + cam.panY;
+
+        return function project(wx, wy, wz) {
+          const dx = wx - cam.targetX;
+          const dy = wy - cam.targetY;
+          const dz = wz - cam.targetZ;
+
+          // Rotate around Z (yaw)
+          const rx = dx * cosY - dy * sinY;
+          const ry = dx * sinY + dy * cosY;
+
+          // Tilt by pitch (camera sits South-Up looking North-Down at yaw=0)
+          const depth = ry * cosP + dz * sinP;
+          const elev = -ry * sinP + dz * cosP;
+
+          const persp = focal / Math.max(120, camDist - depth);
+          const sx = cx + rx * baseScale * persp;
+          const sy = cy - elev * baseScale * persp;
+          return { x: sx, y: sy, d: depth, s: baseScale * persp };
+        };
+      }
+
+      function polyAreaSigned(pts) {
+        let a = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i], q = pts[(i + 1) % pts.length];
+          a += p.x * q.y - q.x * p.y;
+        }
+        return a * 0.5;
+      }
+
+      function pointInPoly(px, py, pts) {
+        let inside = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const xi = pts[i].x, yi = pts[i].y;
+          const xj = pts[j].x, yj = pts[j].y;
+          const hit = ((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-9) + xi);
+          if (hit) inside = !inside;
+        }
+        return inside;
+      }
+
+      function fillPoly(pts, fill, stroke, lineWidth) {
+        if (!pts.length) return;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth || 1; ctx.lineJoin = "round"; ctx.stroke(); }
+      }
+
+      // Draw a true 3D axis-aligned architectural box (x0..x1, y0..y1, z0..z1)
+      // Returns the projected screen polygons for hit-testing & label placement
+      function drawBox3D(proj, x0, y0, x1, y1, z0, z1, colors, opts) {
+        opts = opts || {};
+        const b0 = proj(x0, y0, z0), b1 = proj(x1, y0, z0), b2 = proj(x1, y1, z0), b3 = proj(x0, y1, z0);
+        const t0 = proj(x0, y0, z1), t1 = proj(x1, y0, z1), t2 = proj(x1, y1, z1), t3 = proj(x0, y1, z1);
+
+        // 4 vertical side faces: alternating N/S (sunlit) vs E/W (shaded) ensures crisp 3D contrast at every yaw
+        const sides = [
+          { pts: [b0, b1, t1, t0], depth: (b0.d + b1.d + t1.d + t0.d) * 0.25, fill: colors.left,  nx: 0, ny: -1 }, // North
+          { pts: [b1, b2, t2, t1], depth: (b1.d + b2.d + t2.d + t1.d) * 0.25, fill: colors.right, nx: 1, ny: 0  }, // East
+          { pts: [b2, b3, t3, t2], depth: (b2.d + b3.d + t3.d + t2.d) * 0.25, fill: colors.left,  nx: 0, ny: 1  }, // South
+          { pts: [b3, b0, t0, t3], depth: (b3.d + b0.d + t0.d + t3.d) * 0.25, fill: colors.right, nx: -1, ny: 0 }, // West
+        ];
+
+        // Camera direction vector from origin toward camera in world XY is (sinY, cosY)
+        const yawR = deg2rad(cam.yaw);
+        const camDirX = Math.sin(yawR);
+        const camDirY = Math.cos(yawR);
+
+        const visibleSides = [];
+        for (let i = 0; i < sides.length; i++) {
+          const s = sides[i];
+          if (s.nx * camDirX + s.ny * camDirY > -0.02) {
+            visibleSides.push(s);
+          }
+        }
+        visibleSides.sort(function (a, b) { return a.depth - b.depth; });
+
+        const strokeCol = opts.highlightStroke || colors.stroke;
+        const lw = opts.lineWidth || 0.85;
+
+        if (opts.alpha != null) { ctx.save(); ctx.globalAlpha = opts.alpha; }
+        for (let i = 0; i < visibleSides.length; i++) {
+          fillPoly(visibleSides[i].pts, visibleSides[i].fill, strokeCol, lw);
+        }
+
+        const topPts = [t0, t1, t2, t3];
+        fillPoly(topPts, colors.top, strokeCol, opts.topLineWidth || lw);
+
+        // Optional diagonal hatch for locked rooms (WCAG 1.4.1 non-color cue)
+        if (opts.hatched) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(t0.x, t0.y); ctx.lineTo(t1.x, t1.y); ctx.lineTo(t2.x, t2.y); ctx.lineTo(t3.x, t3.y);
+          ctx.closePath();
+          ctx.clip();
+          ctx.strokeStyle = scene && scene.dark_mode ? "rgba(242,241,237,0.22)" : "rgba(24,26,25,0.20)";
+          ctx.lineWidth = 1;
+          const steps = 6;
+          for (let k = -steps; k <= steps * 2; k++) {
+            const f = k / steps;
+            const pA = proj(x0 + (x1 - x0) * clamp(f, 0, 1), y0 + (y1 - y0) * clamp(-f, 0, 1), z1);
+            const pB = proj(x0 + (x1 - x0) * clamp(f + 0.5, 0, 1), y0 + (y1 - y0) * clamp(1 - f, 0, 1), z1);
+            ctx.beginPath(); ctx.moveTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y); ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        if (opts.alpha != null) ctx.restore();
+
+        // Combine top + visible sides for accurate screen hit-testing
+        const allPolys = [topPts];
+        for (let i = 0; i < visibleSides.length; i++) allPolys.push(visibleSides[i].pts);
+
+        const cx = (t0.x + t1.x + t2.x + t3.x) * 0.25;
+        const cy = (t0.y + t1.y + t2.y + t3.y) * 0.25;
+        const minX = Math.min(t0.x, t1.x, t2.x, t3.x), maxX = Math.max(t0.x, t1.x, t2.x, t3.x);
+        const minY = Math.min(t0.y, t1.y, t2.y, t3.y), maxY = Math.max(t0.y, t1.y, t2.y, t3.y);
+        return { polys: allPolys, topPts: topPts, cx: cx, cy: cy, spanX: maxX - minX, spanY: maxY - minY, topCenter: proj((x0 + x1) * 0.5, (y0 + y1) * 0.5, z1) };
+      }
+
+      function drawGroundAndSite(proj, pal) {
+        // Master campus architectural plinth
+        const gx = 195, gy = 136;
+        drawBox3D(proj, -gx, -gy, gx, gy, -5.5, 0, {
+          top: pal.ground_top,
+          left: pal.ground_side,
+          right: pal.ground_side,
+          stroke: pal.slab_stroke,
+        }, { lineWidth: 1.0 });
+
+        // Subtle drafting studio ground grid
+        ctx.save();
+        ctx.strokeStyle = pal.ground_grid;
+        ctx.lineWidth = 0.75;
+        for (let x = -180; x <= 180; x += 24) {
+          const p1 = proj(x, -gy, 0.05), p2 = proj(x, gy, 0.05);
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        }
+        for (let y = -120; y <= 120; y += 24) {
+          const p1 = proj(-gx, y, 0.05), p2 = proj(gx, y, 0.05);
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+        }
+        ctx.restore();
+
+        // Central landscaped Academic Quad lawn
+        const qx = 30, qy = 26;
+        fillPoly([proj(-qx, -qy, 0.15), proj(qx, -qy, 0.15), proj(qx, qy, 0.15), proj(-qx, qy, 0.15)], pal.quad_lawn, pal.quad_lawn_edge, 1.0);
+
+        // Paved limestone cross-walkways connecting all 4 campus buildings
+        const ww = 7.5;
+        fillPoly([proj(-145, -ww, 0.2), proj(145, -ww, 0.2), proj(145, ww, 0.2), proj(-145, ww, 0.2)], pal.walkway, pal.walkway_edge, 0.8);
+        fillPoly([proj(-ww, -110, 0.2), proj(ww, -110, 0.2), proj(ww, 110, 0.2), proj(-ww, 110, 0.2)], pal.walkway, pal.walkway_edge, 0.8);
+
+        // Central Courtyard Plaza (octagonal architectural emblem)
+        const plazaPts = [];
+        const pr = 14.5;
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          plazaPts.push(proj(Math.cos(a) * pr, Math.sin(a) * pr, 0.35));
+        }
+        fillPoly(plazaPts, pal.plaza, pal.slab_stroke, 1.0);
+        const innerPts = [];
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2;
+          innerPts.push(proj(Math.cos(a) * 6.5, Math.sin(a) * 6.5, 0.55));
+        }
+        fillPoly(innerPts, scene.dark_mode ? "#194341" : "#CBE3E0", scene.dark_mode ? "#34B8AE" : "#0B6E6E", 1.1);
+
+        // Ground-plane 3D North Compass Rose (pinned to clean NE plinth margin)
+        const nx = 154, ny = -98;
+        const cBase = proj(nx, ny, 0.4);
+        const cNorth = proj(nx, ny - 13, 0.4);
+        const cLeft = proj(nx - 4.0, ny - 2.5, 0.4);
+        const cRight = proj(nx + 4.0, ny - 2.5, 0.4);
+        fillPoly([cNorth, cRight, cBase], scene.dark_mode ? "#34B8AE" : "#0B6E6E", null);
+        fillPoly([cNorth, cBase, cLeft], scene.dark_mode ? "#1C5A56" : "#6FA8A5", null);
+        const nLbl = proj(nx, ny - 18.5, 0.6);
+        ctx.save();
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+        ctx.fillStyle = pal.ink_muted;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("N", nLbl.x, nLbl.y);
+        ctx.restore();
+      }
+
+      function drawTree3D(proj, pal, tree) {
+        const x = tree.x, y = tree.y, r = tree.r, h = tree.h;
+        // Soft ground shadow
+        const shPts = [];
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2;
+          shPts.push(proj(x + 2.5 + Math.cos(a) * r * 1.05, y + 2.2 + Math.sin(a) * r * 0.9, 0.25));
+        }
+        fillPoly(shPts, pal.shadow, null);
+        // Trunk
+        drawBox3D(proj, x - 0.9, y - 0.9, x + 0.9, y + 0.9, 0, h * 0.42, {
+          top: pal.tree_trunk, left: pal.tree_trunk, right: pal.tree_trunk, stroke: pal.tree_trunk,
+        }, { lineWidth: 0.5 });
+        // Layered architectural canopy
+        drawBox3D(proj, x - r, y - r, x + r, y + r, h * 0.36, h * 0.78, {
+          top: pal.tree_top, left: pal.tree_side_l, right: pal.tree_side_r, stroke: pal.tree_side_r,
+        }, { lineWidth: 0.6 });
+        drawBox3D(proj, x - r * 0.68, y - r * 0.68, x + r * 0.68, y + r * 0.68, h * 0.74, h, {
+          top: pal.tree_top, left: pal.tree_side_l, right: pal.tree_side_r, stroke: pal.tree_side_r,
+        }, { lineWidth: 0.6 });
+      }
+
+      function drawBuilding3D(proj, pal, bldg, nowMs) {
+        const floors = bldg.floors || [];
+        if (!floors.length) return;
+        const cx = bldg.cx, cy = bldg.cy;
+        const bw = floors[0].width || 110;
+        const bh = floors[0].height || 74;
+        const hx = bw * 0.5 + 3.5;
+        const hy = bh * 0.5 + 3.5;
+
+        // Soft cast shadow on ground plane
+        fillPoly([
+          proj(cx - hx + 5, cy - hy + 5, 0.22),
+          proj(cx + hx + 6, cy - hy + 5, 0.22),
+          proj(cx + hx + 6, cy + hy + 6, 0.22),
+          proj(cx - hx + 5, cy + hy + 6, 0.22),
+        ], pal.shadow, null);
+
+        const slabH = 1.8;
+        const roomH = 9.4;
+        const baseStep = 14.5;
+        const explodeStep = explodeRatio * 24.0;
+        const isDimmed = scene.focus_building && scene.focus_building !== bldg.building_id;
+        const dimAlpha = isDimmed ? 0.34 : 1.0;
+
+        let topZ = 0;
+
+        for (let fi = 0; fi < floors.length; fi++) {
+          const fl = floors[fi];
+          const zSlab0 = 0.4 + fi * (baseStep + explodeStep);
+          const zSlab1 = zSlab0 + slabH;
+          const zRoom1 = zSlab1 + roomH;
+          topZ = Math.max(topZ, zRoom1);
+
+          // Floor architectural slab
+          drawBox3D(proj, cx - hx, cy - hy, cx + hx, cy + hy, zSlab0, zSlab1, {
+            top: pal.slab_top,
+            left: pal.slab_side_l,
+            right: pal.slab_side_r,
+            stroke: pal.slab_stroke,
+          }, { lineWidth: 0.9, alpha: dimAlpha });
+
+          // Fixtures (corridor, stairs, elevator, entrance) drawn flat-extruded on the slab
+          const fixtures = fl.fixtures || [];
+          for (let fxI = 0; fxI < fixtures.length; fxI++) {
+            const fx = fixtures[fxI];
+            const fxFill = pal[fx.kind] || pal.corridor;
+            const fxH = (fx.kind === "stairs" || fx.kind === "elevator") ? 3.2 : 0.45;
+            drawBox3D(
+              proj,
+              cx + fx.x, cy + fx.y, cx + fx.x + fx.w, cy + fx.y + fx.h,
+              zSlab1 + 0.05, zSlab1 + fxH,
+              { top: fxFill, left: pal.slab_side_l, right: pal.slab_side_r, stroke: pal.slab_stroke },
+              { lineWidth: 0.55, alpha: dimAlpha }
+            );
+          }
+
+          // Sort rooms on this floor back-to-front by camera depth
+          const roomsWithDepth = (fl.rooms || []).map(function (rm) {
+            const pMid = proj(cx + rm.x + rm.w * 0.5, cy + rm.y + rm.h * 0.5, zSlab1 + roomH * 0.5);
+            return { rm: rm, depth: pMid.d };
+          });
+          roomsWithDepth.sort(function (a, b) { return a.depth - b.depth; });
+
+          for (let ri = 0; ri < roomsWithDepth.length; ri++) {
+            const rm = roomsWithDepth[ri].rm;
+            const stStyle = pal.statuses[rm.status] || pal.statuses.empty;
+            const isSel = Boolean(
+              scene.selected_room_id &&
+              (rm.room_id === scene.selected_room_id || rm.item_id === scene.selected_room_id)
+            );
+            const isHov = Boolean(
+              hoveredHit &&
+              hoveredHit.item_id === rm.item_id &&
+              hoveredHit.building === rm.building &&
+              hoveredHit.floor === rm.floor
+            );
+
+            const rH = rm.is_facility ? roomH * 0.72 : (isSel || isHov ? roomH * 1.12 : roomH);
+            const pad = 0.8;
+            const res = drawBox3D(
+              proj,
+              cx + rm.x + pad, cy + rm.y + pad,
+              cx + rm.x + rm.w - pad, cy + rm.y + rm.h - pad,
+              zSlab1 + 0.1, zSlab1 + rH,
+              stStyle,
+              {
+                hatched: rm.status === "locked",
+                alpha: rm.is_facility ? dimAlpha * 0.86 : dimAlpha,
+                highlightStroke: isSel ? (scene.dark_mode ? "#F2F1ED" : "#181A19") : (isHov ? "#FFFFFF" : null),
+                lineWidth: isSel ? 1.8 : (isHov ? 1.45 : 0.85),
+                topLineWidth: isSel ? 2.1 : (isHov ? 1.6 : 0.85),
+              }
+            );
+
+            // Push for reverse-order hit-testing
+            hitPolygons.push({
+              polys: res.polys,
+              room: rm,
+              item_id: rm.item_id,
+              building: rm.building,
+              floor: rm.floor,
+            });
+
+            // Subtle pulsing beacon dot for active In Class or Conflict rooms
+            if ((rm.status === "in_class" || rm.status === "conflict") && !isDimmed && res.spanX > 18) {
+              const pulse = 0.55 + 0.45 * Math.sin(nowMs * 0.0045);
+              ctx.save();
+              ctx.beginPath();
+              ctx.arc(res.cx, res.cy - (res.spanY > 22 ? 6 : 0), 2.5 + pulse * 1.4, 0, Math.PI * 2);
+              ctx.fillStyle = rm.status === "conflict" ? "rgba(255, 226, 218, 0.92)" : "rgba(225, 245, 243, 0.90)";
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // Crisp room label on top face when large enough (no overlap soup!)
+            const minSpan = isSel || isHov ? 24 : 34;
+            if (!isDimmed && res.spanX >= minSpan && res.spanY >= 14) {
+              const lbl = rm.room_id || (rm.name.length > 10 ? rm.name.slice(0, 9) + "…" : rm.name);
+              ctx.save();
+              const fSize = clamp(Math.round(res.spanX * 0.19), 9, 12);
+              ctx.font = "700 " + fSize + "px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillStyle = (rm.status === "in_class" || rm.status === "conflict")
+                ? "#FFFFFF"
+                : (scene.dark_mode ? "#F2F1ED" : "#14211D");
+              ctx.fillText(lbl, res.cx, res.cy + (res.spanY > 22 && (rm.status === "in_class" || rm.status === "conflict") ? 4 : 0));
+              ctx.restore();
+            }
+
+            // Floating diamond selection marker above selected room
+            if (isSel) {
+              const pin = proj(cx + rm.x + rm.w * 0.5, cy + rm.y + rm.h * 0.5, zSlab1 + rH + 7);
+              ctx.save();
+              ctx.beginPath();
+              ctx.moveTo(pin.x, pin.y - 6);
+              ctx.lineTo(pin.x + 5, pin.y);
+              ctx.lineTo(pin.x, pin.y + 6);
+              ctx.lineTo(pin.x - 5, pin.y);
+              ctx.closePath();
+              ctx.fillStyle = scene.dark_mode ? "#34B8AE" : "#0B6E6E";
+              ctx.strokeStyle = scene.dark_mode ? "#111312" : "#FBFAF8";
+              ctx.lineWidth = 1.6;
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+
+          // Floor corner badge (GF / 1F / 2F) when exploded or focused on this building
+          if ((explodeRatio >= 0.15 || scene.focus_building === bldg.building_id) && !isDimmed) {
+            const fCorner = proj(cx - hx - 4, cy + hy + 2, zSlab0 + slabH * 0.5);
+            drawPillLabel(fl.short_label, fCorner.x, fCorner.y, {
+              bg: scene.dark_mode ? "rgba(28,32,30,0.92)" : "rgba(251,250,248,0.94)",
+              fg: scene.dark_mode ? "#34B8AE" : "#0B6E6E",
+              border: pal.slab_stroke,
+              fontSize: 10,
+            });
+          }
+        }
+
+        // Building floating rooftop title pill elevated cleanly above top-floor room labels with thin stem
+        const roofAnchor = proj(cx, cy, topZ + 1.5);
+        const roofPt = proj(cx, cy, topZ + 27.0);
+        const activeTxt = bldg.conflicts > 0
+          ? bldg.conflicts + " conflict" + (bldg.conflicts > 1 ? "s" : "")
+          : (bldg.in_class > 0 ? bldg.in_class + " active" : bldg.classrooms + " rooms");
+        const pillFg = bldg.conflicts > 0
+          ? (scene.dark_mode ? "#FF9B83" : "#C24124")
+          : (bldg.in_class > 0 ? (scene.dark_mode ? "#34B8AE" : "#0B6E6E") : pal.ink_muted);
+
+        ctx.save();
+        ctx.globalAlpha = isDimmed ? 0.35 : 0.72;
+        ctx.strokeStyle = pal.slab_stroke;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.beginPath();
+        ctx.moveTo(roofAnchor.x, roofAnchor.y);
+        ctx.lineTo(roofPt.x, roofPt.y + 10);
+        ctx.stroke();
+        ctx.restore();
+
+        drawPillLabel(bldg.building_id + " · " + activeTxt, roofPt.x, roofPt.y, {
+          bg: scene.dark_mode ? "rgba(22,25,24,0.90)" : "rgba(251,250,248,0.94)",
+          fg: isDimmed ? pal.ink_muted : pillFg,
+          border: scene.focus_building === bldg.building_id
+            ? (scene.dark_mode ? "#34B8AE" : "#0B6E6E")
+            : pal.slab_stroke,
+          fontSize: 11,
+          alpha: isDimmed ? 0.55 : 1.0,
+        });
+      }
+
+      function drawPillLabel(text, x, y, opts) {
+        ctx.save();
+        if (opts.alpha != null) ctx.globalAlpha = opts.alpha;
+        ctx.font = "700 " + (opts.fontSize || 11) + "px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+        const tw = ctx.measureText(text).width;
+        const padX = 8, ph = (opts.fontSize || 11) + 9, pw = tw + padX * 2;
+        const rx = x - pw * 0.5, ry = y - ph * 0.5, r = ph * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(rx + r, ry);
+        ctx.lineTo(rx + pw - r, ry);
+        ctx.arcTo(rx + pw, ry, rx + pw, ry + r, r);
+        ctx.lineTo(rx + pw, ry + ph - r);
+        ctx.arcTo(rx + pw, ry + ph, rx + pw - r, ry + ph, r);
+        ctx.lineTo(rx + r, ry + ph);
+        ctx.arcTo(rx, ry + ph, rx, ry + ph - r, r);
+        ctx.lineTo(rx, ry + r);
+        ctx.arcTo(rx, ry, rx + r, ry, r);
+        ctx.closePath();
+        ctx.fillStyle = opts.bg;
+        ctx.fill();
+        ctx.strokeStyle = opts.border;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = opts.fg;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, x, y + 0.5);
+        ctx.restore();
+      }
+
+      function drawHudCompass(dim, pal) {
+        const cx = dim.w - 34, cy = 34, r = 18;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = scene && scene.dark_mode ? "rgba(28,32,30,0.86)" : "rgba(251,250,248,0.90)";
+        ctx.fill();
+        ctx.strokeStyle = pal.slab_stroke;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Rotate needle by cam.yaw so N always points toward world North (-Y)
+        const rad = deg2rad(-cam.yaw);
+        ctx.translate(cx, cy);
+        ctx.rotate(rad);
+        ctx.beginPath();
+        ctx.moveTo(0, -11);
+        ctx.lineTo(4.2, 2);
+        ctx.lineTo(0, -1.2);
+        ctx.closePath();
+        ctx.fillStyle = scene && scene.dark_mode ? "#34B8AE" : "#0B6E6E";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, -11);
+        ctx.lineTo(0, -1.2);
+        ctx.lineTo(-4.2, 2);
+        ctx.closePath();
+        ctx.fillStyle = scene && scene.dark_mode ? "#1C5A56" : "#6FA8A5";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, 10);
+        ctx.lineTo(3.2, 1);
+        ctx.lineTo(-3.2, 1);
+        ctx.closePath();
+        ctx.fillStyle = pal.slab_stroke;
+        ctx.fill();
+        ctx.restore();
+
+        const lx = cx + Math.sin(rad) * (r + 8);
+        const ly = cy - Math.cos(rad) * (r + 8);
+        ctx.save();
+        ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+        ctx.fillStyle = scene && scene.dark_mode ? "#34B8AE" : "#0B6E6E";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("N", clamp(lx, 12, dim.w - 10), clamp(ly, 10, dim.h - 10));
+        ctx.restore();
+      }
+
+      function render(nowMs) {
+        rafId = null;
+        if (!scene) return;
+        try {
+        const dim = resizeCanvas();
+        const pal = scene.palette;
+
+        // Smooth camera tweening
+        let needsLoop = autoOrbit;
+        if (autoOrbit && !dragMode) {
+          cam.yaw = (cam.yaw + 0.14) % 360;
+        }
+        if (animTarget) {
+          const k = 0.16;
+          let diff = 0;
+          ["yaw", "pitch", "zoom", "targetX", "targetY", "targetZ", "panX", "panY"].forEach(function (prop) {
+            if (animTarget[prop] != null) {
+              let delta = animTarget[prop] - cam[prop];
+              if (prop === "yaw") {
+                while (delta > 180) delta -= 360;
+                while (delta < -180) delta += 360;
+              }
+              cam[prop] += delta * k;
+              diff += Math.abs(delta);
+            }
+          });
+          if (diff < 0.08) {
+            Object.assign(cam, animTarget);
+            animTarget = null;
+          } else {
+            needsLoop = true;
+          }
+        }
+        if (explodeAnimTarget != null) {
+          const ed = explodeAnimTarget - explodeRatio;
+          explodeRatio += ed * 0.2;
+          if (Math.abs(ed) < 0.005) { explodeRatio = explodeAnimTarget; explodeAnimTarget = null; }
+          else { needsLoop = true; }
+        }
+
+        // Studio backdrop gradient
+        const grad = ctx.createLinearGradient(0, 0, 0, dim.h);
+        grad.addColorStop(0, pal.bg_top);
+        grad.addColorStop(1, pal.bg_bottom);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, dim.w, dim.h);
+
+        const proj = makeProjector(dim.w, dim.h);
+        hitPolygons = [];
+
+        drawGroundAndSite(proj, pal);
+
+        // Combine buildings + trees and depth-sort back-to-front by their world center depth
+        const renderables = [];
+        (scene.trees || []).forEach(function (tr) {
+          renderables.push({ kind: "tree", item: tr, depth: proj(tr.x, tr.y, 4).d });
+        });
+        (scene.buildings || []).forEach(function (b) {
+          renderables.push({ kind: "building", item: b, depth: proj(b.cx, b.cy, 12).d });
+        });
+        renderables.sort(function (a, b) { return a.depth - b.depth; });
+
+        for (let i = 0; i < renderables.length; i++) {
+          const r = renderables[i];
+          if (r.kind === "tree") drawTree3D(proj, pal, r.item);
+          else drawBuilding3D(proj, pal, r.item, nowMs || 0);
+        }
+
+        drawHudCompass(dim, pal);
+
+        // Update HUD indicators
+        zoomPctEl.textContent = Math.round(cam.zoom * 100) + "%";
+        const normYaw = ((Math.round(cam.yaw) % 360) + 540) % 360 - 180;
+        camReadoutEl.textContent = "Yaw " + normYaw + "° · Tilt " + Math.round(cam.pitch) + "°";
+
+        // Keep pulsing active rooms gently alive if any room is active or selected
+        const hasPulse = (scene.summary && (scene.summary.in_class > 0 || scene.summary.conflicts > 0));
+        if (needsLoop || hasPulse) {
+          rafId = requestAnimationFrame(render);
+        }
+        } catch (err) {
+          if (typeof console !== "undefined" && console.error) console.error("campus_3d render error:", err);
+        }
+      }
+
+      function scheduleRender() {
+        if (!rafId) rafId = requestAnimationFrame(render);
+      }
+
+      function focusCameraOnScene(force) {
+        if (!scene) return;
+        const focusId = scene.focus_building || "__all__";
+        if (!force && focusId === lastFocusKey) return;
+        lastFocusKey = focusId;
+
+        if (scene.focus_building) {
+          const b = (scene.buildings || []).find(function (x) { return x.building_id === scene.focus_building; });
+          if (b) {
+            animTarget = {
+              targetX: b.cx, targetY: b.cy, targetZ: 20,
+              panX: 0, panY: 12, zoom: 1.48,
+              yaw: cam.yaw, pitch: clamp(cam.pitch, 24, 52),
+            };
+            scheduleRender();
+            return;
+          }
+        }
+        animTarget = {
+          targetX: 0, targetY: 0, targetZ: 18,
+          panX: 0, panY: 10, zoom: PRESETS.aerial.zoom,
+          yaw: PRESETS.aerial.yaw, pitch: PRESETS.aerial.pitch,
+        };
+        scheduleRender();
+      }
+
+      function hitTest(mx, my) {
+        for (let i = hitPolygons.length - 1; i >= 0; i--) {
+          const h = hitPolygons[i];
+          for (let j = 0; j < h.polys.length; j++) {
+            if (pointInPoly(mx, my, h.polys[j])) return h;
+          }
+        }
+        return null;
+      }
+
+      function showTooltip(hit, mx, my) {
+        if (!hit || !scene) { tooltipEl.style.display = "none"; return; }
+        const rm = hit.room;
+        const st = (scene.palette.statuses && scene.palette.statuses[rm.status]) || scene.palette.statuses.empty;
+        const occPct = rm.capacity > 0 ? Math.min(100, Math.round((rm.enrolled / rm.capacity) * 100)) : 0;
+        const barHtml = !rm.is_facility
+          ? '<div class="c3d-tt-bar"><div class="c3d-tt-bar-fill" style="width:' + Math.max(rm.enrolled ? 8 : 0, occPct) + '%;background:' + st.top + ';"></div></div>'
+          : "";
+        tooltipEl.innerHTML =
+          '<div class="c3d-tt-head">' +
+            '<span class="c3d-tt-title">' + escapeHtml(rm.name) + '</span>' +
+            '<span class="c3d-tt-pill" style="background:' + st.pill_bg + ';color:' + st.pill_fg + ';border-color:' + st.stroke + ';">' + escapeHtml(rm.status_label) + '</span>' +
+          '</div>' +
+          '<div class="c3d-tt-meta">' + escapeHtml(rm.building + " · " + rm.floor_label + " · " + rm.room_type.toUpperCase() + " · " + rm.capacity + " seats") + '</div>' +
+          '<div class="c3d-tt-sub">' + escapeHtml(rm.headline || "Available") + '</div>' +
+          barHtml +
+          '<div class="c3d-tt-foot">Click room to inspect schedule &amp; details</div>';
+        tooltipEl.style.display = "block";
+        const sw = stageEl.clientWidth, sh = stageEl.clientHeight;
+        const tw = tooltipEl.offsetWidth || 264, th = tooltipEl.offsetHeight || 110;
+        const left = clamp(mx + 14, 10, Math.max(10, sw - tw - 10));
+        const top = clamp(my - th - 12 < 10 ? my + 16 : my - th - 12, 10, Math.max(10, sh - th - 10));
+        tooltipEl.style.left = left + "px";
+        tooltipEl.style.top = top + "px";
+      }
+
+      // Pointer interactions: drag to orbit, Shift/Right-drag to pan, click to select room
+      canvas.addEventListener("pointerdown", function (ev) {
+        canvas.focus();
+        const rect = canvas.getBoundingClientRect();
+        const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+        dragMode = (ev.shiftKey || ev.button === 2) ? "pan" : "orbit";
+        dragStart = { x: mx, y: my, yaw: cam.yaw, pitch: cam.pitch, panX: cam.panX, panY: cam.panY, moved: false };
+        animTarget = null;
+        if (autoOrbit) { autoOrbit = false; orbitBtn.classList.remove("active"); }
+        canvas.classList.add("dragging");
+        try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+      });
+
+      canvas.addEventListener("pointermove", function (ev) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+        if (dragMode) {
+          const dx = mx - dragStart.x, dy = my - dragStart.y;
+          if (Math.hypot(dx, dy) > 4) dragStart.moved = true;
+          if (dragMode === "orbit") {
+            cam.yaw = dragStart.yaw + dx * 0.42;
+            cam.pitch = clamp(dragStart.pitch + dy * 0.34, 16, 82);
+          } else {
+            cam.panX = clamp(dragStart.panX + dx, -340, 340);
+            cam.panY = clamp(dragStart.panY + dy, -240, 240);
+          }
+          tooltipEl.style.display = "none";
+          scheduleRender();
+          return;
+        }
+        const hit = hitTest(mx, my);
+        const changed = (hit ? hit.item_id : null) !== (hoveredHit ? hoveredHit.item_id : null);
+        hoveredHit = hit;
+        canvas.classList.toggle("hovering", Boolean(hit));
+        showTooltip(hit, mx, my);
+        if (changed) scheduleRender();
+      });
+
+      canvas.addEventListener("pointerup", function (ev) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+        const wasClick = dragMode && !dragStart.moved;
+        dragMode = null;
+        canvas.classList.remove("dragging");
+        try { canvas.releasePointerCapture(ev.pointerId); } catch (e) {}
+
+        if (wasClick) {
+          const hit = hitTest(mx, my);
+          if (hit && hit.room) {
+            seq += 1;
+            const rm = hit.room;
+            if (scene) scene.selected_room_id = rm.room_id || rm.item_id;
+            scheduleRender();
+            post("streamlit:setComponentValue", {
+              value: {
+                event_id: "c3d-" + Date.now() + "-" + seq,
+                action: "select_room",
+                room_id: rm.room_id,
+                item_id: rm.item_id,
+                building: rm.building,
+                floor: rm.floor,
+                is_facility: Boolean(rm.is_facility),
+              },
+              dataType: "json",
+            });
+          }
+        }
+      });
+
+      canvas.addEventListener("pointerleave", function () {
+        if (!dragMode) {
+          hoveredHit = null;
+          canvas.classList.remove("hovering");
+          tooltipEl.style.display = "none";
+          scheduleRender();
+        }
+      });
+
+      canvas.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+
+      canvas.addEventListener("dblclick", function (ev) {
+        if (!scene) return;
+        const rect = canvas.getBoundingClientRect();
+        const hit = hitTest(ev.clientX - rect.left, ev.clientY - rect.top);
+        if (hit && hit.building) {
+          const b = (scene.buildings || []).find(function (x) { return x.building_id === hit.building; });
+          if (b) {
+            animTarget = {
+              targetX: b.cx, targetY: b.cy, targetZ: 20,
+              panX: 0, panY: 12, zoom: 1.52,
+              yaw: cam.yaw, pitch: clamp(cam.pitch, 24, 52),
+            };
+            scheduleRender();
+          }
+        }
+      });
+
+      canvas.addEventListener("wheel", function (ev) {
+        ev.preventDefault();
+        const factor = ev.deltaY < 0 ? 1.1 : 0.91;
+        cam.zoom = clamp(cam.zoom * factor, 0.55, 3.0);
+        animTarget = null;
+        scheduleRender();
+      }, { passive: false });
+
+      // Keyboard accessibility
+      canvas.addEventListener("keydown", function (ev) {
+        if (ev.key === "ArrowLeft") { cam.yaw -= 8; animTarget = null; ev.preventDefault(); scheduleRender(); }
+        else if (ev.key === "ArrowRight") { cam.yaw += 8; animTarget = null; ev.preventDefault(); scheduleRender(); }
+        else if (ev.key === "ArrowUp") { cam.pitch = clamp(cam.pitch + 5, 16, 82); animTarget = null; ev.preventDefault(); scheduleRender(); }
+        else if (ev.key === "ArrowDown") { cam.pitch = clamp(cam.pitch - 5, 16, 82); animTarget = null; ev.preventDefault(); scheduleRender(); }
+        else if (ev.key === "+" || ev.key === "=") { cam.zoom = clamp(cam.zoom * 1.14, 0.55, 3.0); scheduleRender(); }
+        else if (ev.key === "-") { cam.zoom = clamp(cam.zoom * 0.88, 0.55, 3.0); scheduleRender(); }
+        else if (ev.key === "r" || ev.key === "R") { focusCameraOnScene(true); }
+        else if (ev.key === "e" || ev.key === "E") {
+          const next = explodeRatio < 0.3 ? 0.75 : 0.0;
+          explodeSlider.value = String(Math.round(next * 100));
+          explodeValEl.textContent = Math.round(next * 100) + "%";
+          explodeAnimTarget = next;
+          scheduleRender();
+        }
+      });
+
+      // Toolbar controls
+      explodeSlider.addEventListener("input", function () {
+        const pct = Number(explodeSlider.value) || 0;
+        explodeValEl.textContent = pct + "%";
+        explodeRatio = pct / 100;
+        explodeAnimTarget = null;
+        scheduleRender();
+      });
+
+      document.querySelectorAll(".c3d-btn[data-preset]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const name = btn.getAttribute("data-preset");
+          const p = PRESETS[name];
+          if (!p) return;
+          document.querySelectorAll(".c3d-btn[data-preset]").forEach(function (b) { b.classList.remove("active"); });
+          btn.classList.add("active");
+          autoOrbit = false;
+          orbitBtn.classList.remove("active");
+          const zoomTarget = scene && scene.focus_building ? Math.max(p.zoom, 1.65) : p.zoom;
+          animTarget = { yaw: p.yaw, pitch: p.pitch, zoom: zoomTarget, panX: 0, panY: 0 };
+          scheduleRender();
+        });
+      });
+
+      orbitBtn.addEventListener("click", function () {
+        autoOrbit = !autoOrbit;
+        orbitBtn.classList.toggle("active", autoOrbit);
+        if (autoOrbit) animTarget = null;
+        scheduleRender();
+      });
+
+      document.getElementById("c3d-zoom-in").addEventListener("click", function () {
+        cam.zoom = clamp(cam.zoom * 1.18, 0.55, 3.0);
+        animTarget = null;
+        scheduleRender();
+      });
+      document.getElementById("c3d-zoom-out").addEventListener("click", function () {
+        cam.zoom = clamp(cam.zoom * 0.84, 0.55, 3.0);
+        animTarget = null;
+        scheduleRender();
+      });
+      document.getElementById("c3d-zoom-fit").addEventListener("click", function () {
+        autoOrbit = false;
+        orbitBtn.classList.remove("active");
+        focusCameraOnScene(true);
+      });
+
+      function updateLegendSwatches(pal) {
+        if (!pal || !pal.statuses) return;
+        const m = [
+          ["sw-empty", "empty"], ["sw-in-class", "in_class"], ["sw-ending", "ending_soon"],
+          ["sw-conflict", "conflict"], ["sw-locked", "locked"], ["sw-facility", "facility"],
+        ];
+        m.forEach(function (pair) {
+          const el = document.getElementById(pair[0]);
+          if (el && pal.statuses[pair[1]]) el.style.background = pal.statuses[pair[1]].top;
+        });
+      }
+
+      let readyPings = 0;
+      let readyTimer = null;
+
+      window.addEventListener("message", function (ev) {
+        if (ev.source !== window.parent) return;
+        const msg = ev.data;
+        if (!msg || msg.type !== "streamlit:render") return;
+        if (readyTimer) { clearInterval(readyTimer); readyTimer = null; }
+        const args = msg.args || {};
+        if (!args.scene) return;
+        scene = args.scene;
+        document.body.classList.toggle("dark", Boolean(scene.dark_mode));
+        updateLegendSwatches(scene.palette);
+
+        const sum = scene.summary || {};
+        const focusLabel = scene.focus_building ? (" · Focus: " + scene.focus_building) : "";
+        metaPillEl.textContent =
+          "Sem " + (scene.semester_id || "") +
+          " · " + (sum.buildings || 0) + " Buildings" +
+          " · " + (sum.classrooms || 0) + " Rooms" + focusLabel;
+
+        if (typeof scene.explode_gap === "number" && !dragMode) {
+          const targetPct = Math.round(clamp(scene.explode_gap, 0, 1) * 100);
+          if (Number(explodeSlider.value) !== targetPct && lastFocusKey === "__init__") {
+            explodeSlider.value = String(targetPct);
+            explodeValEl.textContent = targetPct + "%";
+            explodeRatio = targetPct / 100;
+          }
+        }
+
+        focusCameraOnScene(false);
+        scheduleRender();
+        requestAnimationFrame(syncHeight);
+      });
+
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(function () { scheduleRender(); syncHeight(); }).observe(rootEl);
+      }
+      window.addEventListener("resize", function () { scheduleRender(); syncHeight(); });
+      post("streamlit:componentReady", { apiVersion: 1 });
+      readyTimer = setInterval(function () {
+        if (scene || readyPings >= 6) {
+          clearInterval(readyTimer);
+          readyTimer = null;
+          return;
+        }
+        readyPings += 1;
+        post("streamlit:componentReady", { apiVersion: 1 });
+      }, 350);
+    })();
+  </script>
+</body>
+</html>

@@ -25,45 +25,45 @@ TEACHER_STATUS_STYLES: dict[str, dict[str, str]] = {
     "available": {
         "label": "Available for Office Hours",
         "short": "Office Hours",
-        "color": "#15803D",
-        "fill": "#DCFCE7",
-        "border": "#86EFAC",
-        "dark_fill": "#12352A",
-        "dark_border": "#34D399",
-        "dark_text": "#A7F3D0",
+        "color": "#1E7A56",
+        "fill": "#E2F3EB",
+        "border": "#9ED8BD",
+        "dark_fill": "#112B21",
+        "dark_border": "#4ADE9F",
+        "dark_text": "#8AEBC2",
         "badge": "●",
     },
     "in_class": {
         "label": "In Class",
         "short": "In Class",
-        "color": "#B91C1C",
-        "fill": "#FEE2E2",
-        "border": "#FCA5A5",
-        "dark_fill": "#3B1D22",
-        "dark_border": "#EF4444",
-        "dark_text": "#FECACA",
+        "color": "#0B6E6E",
+        "fill": "#E1F0EE",
+        "border": "#A7D7D2",
+        "dark_fill": "#122D2C",
+        "dark_border": "#34B8AE",
+        "dark_text": "#88DCD5",
         "badge": "■",
     },
     "private_meeting": {
         "label": "In a Private Meeting",
         "short": "Private Meeting",
-        "color": "#B45309",
-        "fill": "#FEF3C7",
-        "border": "#FCD34D",
-        "dark_fill": "#3B2A14",
-        "dark_border": "#FBBF24",
-        "dark_text": "#FDE68A",
+        "color": "#9A6300",
+        "fill": "#FAF0D7",
+        "border": "#E8C97E",
+        "dark_fill": "#2D230E",
+        "dark_border": "#EAB348",
+        "dark_text": "#F7D78C",
         "badge": "▲",
     },
     "off_campus": {
         "label": "Not on Campus / On Leave",
         "short": "Not on Campus",
-        "color": "#475569",
-        "fill": "#F1F5F9",
-        "border": "#CBD5E1",
-        "dark_fill": "#1E293B",
-        "dark_border": "#64748B",
-        "dark_text": "#CBD5E1",
+        "color": "#626763",
+        "fill": "#EAE8E2",
+        "border": "#D5D2C8",
+        "dark_fill": "#242A27",
+        "dark_border": "#48514C",
+        "dark_text": "#B5B4AC",
         "badge": "○",
     },
 }
@@ -304,27 +304,21 @@ def seed_default_teacher_ops(schedule: SemesterSchedule) -> TeacherOpsStore:
 
 def ensure_teacher_ops_for_schedule(store: TeacherOpsStore, schedule: SemesterSchedule) -> TeacherOpsStore:
     """Ensure every instructor in schedule has seeded office hours if none exist for them yet."""
+    have = {b.instructor_id for b in store.office_hours}
+    missing = [inst for inst in sorted(schedule.instructors, key=lambda i: i.instructor_id) if inst.instructor_id not in have]
+    if not missing:
+        return store
     out = copy.deepcopy(store)
-    have = {b.instructor_id for b in out.office_hours}
-    for idx, inst in enumerate(sorted(schedule.instructors, key=lambda i: i.instructor_id)):
-        if inst.instructor_id not in have:
-            out.office_hours.extend(_seed_office_hours_for_instructor(schedule, inst.instructor_id, idx))
+    for idx, inst in enumerate(missing):
+        out.office_hours.extend(_seed_office_hours_for_instructor(schedule, inst.instructor_id, idx))
     return out
 
 
 def save_teacher_ops(store: TeacherOpsStore, path: str | Path = DEFAULT_TEACHER_OPS_PATH) -> Path:
     """Persist TeacherOpsStore atomically to JSON (never touches original dataset files)."""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.parent / f".{target.name}.tmp"
-    try:
-        tmp.write_text(json.dumps(store.to_dict(), indent=2) + "\n", encoding="utf-8")
-        tmp.replace(target)
-    except Exception:
-        if tmp.exists():
-            tmp.unlink()
-        raise
-    return target
+    from src.config import atomic_write_text
+
+    return atomic_write_text(path, json.dumps(store.to_dict(), indent=2) + "\n")
 
 
 def load_teacher_ops(
@@ -456,7 +450,8 @@ def evaluate_teacher_status(
             pub = "In class (manual status)"
             det = ov.note if (full_access and ov.note) else pub
             return _finish("in_class", pub, det, is_manual_override=True)
-        return _finish("off_campus", "Not on campus / on leave", ov.note or "Manual status", is_manual_override=True)
+        det = ov.note if (full_access and ov.note) else "Not on campus / on leave"
+        return _finish("off_campus", "Not on campus / on leave", det, is_manual_override=True)
 
     # 3. Active scheduled class -> Red (with end time; course code hidden from Students)
     day_secs = _active_sections_for_teacher_on_date(schedule, instructor_id, target_date, special_events)
@@ -732,7 +727,7 @@ def build_teacher_weekly_schedule_html(
     role: str = "Administrator",
     viewer_instructor_id: str | None = None,
     dark_mode: bool = False,
-    light_tint: str = "Pure White",
+    light_tint: str = "Cloud Frost",
     special_events: list[SpecialDateEvent] | None = None,
 ) -> tuple[str, dict[str, dict[str, Any]]]:
     """Build a clickable pastel weekly schedule grid for one teacher with privacy-filtered labels."""
@@ -756,7 +751,7 @@ def build_teacher_weekly_schedule_html(
     time_html = "".join(
         f"<div class='sg-time-slot' style='height:{row_h}px;'>{format_minutes_12h(h * 60).replace(':00 ', ' ')}</div>"
         for h in hours[:-1]
-    ) + f"<div class='sg-time-end'>{format_minutes_12h(hours[-1] * 60).replace(':00 ', ' ')}</div>"
+    ) + f"<div class='sg-time-end-row'>{format_minutes_12h(hours[-1] * 60).replace(':00 ', ' ')}</div>"
 
     cols_html: list[str] = []
     today_d = date.today()
@@ -828,7 +823,7 @@ def build_teacher_weekly_schedule_html(
                 cards.append(_card_div(oid, "in_class", s_min, e_min, "In Class", f"Ends {end_lbl} · Room {s.room_id}", f"In class until {end_lbl}"))
 
         col_bg = f"background:{today_bg};" if d == today_d else ""
-        cols_html.append(f"<div class='sg-day-col' style='height:{total_h}px;{col_bg}'>{hour_lines}{''.join(cards)}</div>")
+        cols_html.append(f"<div class='sg-day-col' style='height:{total_h + 20}px;{col_bg}'>{hour_lines}{''.join(cards)}</div>")
 
     legend = "".join(
         f"<span class='sg-leg-item'><span class='sg-leg-swatch' style='background:"
@@ -838,31 +833,31 @@ def build_teacher_weekly_schedule_html(
         for k in TEACHER_STATUSES
     )
     html_str = f"""<style>
-.sg-frame {{ background:{frame_bg}; padding:10px; border-radius:18px; box-shadow:{shadow}; margin:6px 0 12px; }}
-.sg-shell {{ background:{card_bg}; border-radius:12px; overflow:hidden; border:1px solid {line_col}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }}
-.sg-hdr-row {{ display:grid; grid-template-columns:{grid_tpl}; background:{hdr_bg}; border-bottom:1px solid {line_col}; }}
+.sg-frame {{ background:{frame_bg}; padding:9px; border-radius:16px; box-shadow:{shadow}; margin:4px 0 10px; }}
+.sg-shell {{ background:{card_bg}; border-radius:11px; overflow:hidden; border:1px solid {line_col}; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }}
+.sg-hdr-row {{ display:grid; background:{hdr_bg}; border-bottom:1px solid {line_col}; }}
 .sg-corner {{ border-right:1px solid {line_col}; }}
 .sg-day-hdr {{ text-align:center; padding:9px 4px; font-size:12.5px; font-weight:700; color:{hdr_txt}; border-right:1px solid {line_col}; }}
 .sg-day-hdr:last-child {{ border-right:none; }}
 .sg-day-sub {{ font-size:11px; font-weight:500; color:{sub_txt}; margin-top:1px; }}
-.sg-body {{ display:grid; grid-template-columns:{grid_tpl}; }}
+.sg-body {{ display:grid; }}
 .sg-time-col {{ border-right:1px solid {line_col}; position:relative; background:{card_bg}; }}
-.sg-time-slot {{ padding:4px 8px 0 0; text-align:right; font-size:11.5px; font-weight:600; color:{time_txt}; border-bottom:1px solid {line_col}; box-sizing:border-box; }}
-.sg-time-end {{ position:absolute; right:8px; bottom:3px; font-size:11px; font-weight:600; color:{time_txt}; }}
+.sg-time-slot {{ padding:4px 8px 0 0; text-align:right; font-size:11.5px; font-weight:600; color:{time_txt}; border-bottom:1px solid {line_col}; box-sizing:border-box; font-variant-numeric:tabular-nums; }}
+.sg-time-end-row {{ height:20px; padding:2px 8px 0 0; text-align:right; font-size:11px; font-weight:600; color:{sub_txt}; box-sizing:border-box; font-variant-numeric:tabular-nums; }}
 .sg-day-col {{ position:relative; border-right:1px solid {line_col}; box-sizing:border-box; }}
 .sg-day-col:last-child {{ border-right:none; }}
 .sg-hour-cell {{ border-bottom:1px solid {line_col}; box-sizing:border-box; }}
 .sg-card {{ position:absolute; border-radius:9px; padding:4px 8px; box-sizing:border-box; overflow:hidden; cursor:pointer; transition:transform 0.12s ease, box-shadow 0.12s ease; }}
 .sg-card:hover {{ z-index:20; transform:translateY(-1px); box-shadow:0 4px 12px rgba(15,37,68,0.18); }}
 .sg-card-title {{ font-size:12px; font-weight:700; line-height:1.22; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
-.sg-card-sub {{ font-size:11px; font-weight:500; line-height:1.25; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
-.sg-legend {{ display:flex; flex-wrap:wrap; justify-content:center; gap:10px 18px; padding:9px 12px; background:{hdr_bg}; border-top:1px solid {line_col}; font-size:12px; font-weight:600; color:{time_txt}; }}
+.sg-card-sub {{ font-size:10.5px; font-weight:500; line-height:1.25; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }}
+.sg-legend {{ display:flex; flex-wrap:wrap; justify-content:center; gap:10px 16px; padding:9px 12px; background:{hdr_bg}; border-top:1px solid {line_col}; font-size:11.5px; font-weight:600; color:{time_txt}; }}
 .sg-leg-item {{ display:inline-flex; align-items:center; gap:6px; }}
 .sg-leg-swatch {{ width:13px; height:13px; border-radius:4px; border:1px solid; display:inline-block; }}
 </style>
 <div class='sg-frame'><div class='sg-shell'>
-<div class='sg-hdr-row'>{''.join(hdrs)}</div>
-<div class='sg-body'><div class='sg-time-col' style='height:{total_h}px;'>{time_html}</div>{''.join(cols_html)}</div>
+<div class='sg-hdr-row' style='grid-template-columns:{grid_tpl};'>{''.join(hdrs)}</div>
+<div class='sg-body' style='grid-template-columns:{grid_tpl};'><div class='sg-time-col' style='height:{total_h + 20}px;'>{time_html}</div>{''.join(cols_html)}</div>
 <div class='sg-legend'>{legend}</div>
 </div></div>"""
     return html_str, slot_meta

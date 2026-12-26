@@ -24,7 +24,27 @@ DEMAND_FEATURES: tuple[str, ...] = (
 RISK_FEATURES: tuple[str, ...] = (
     "is_irregular", "year_level", "completed_count", "enrolled_courses", "total_units",
     "hard_error_count", "soft_error_count", "long_gap_count", "far_b2b_count", "overloaded_days", "max_daily_units",
+    "has_hard_error", "has_long_gap", "has_far_b2b", "has_overloaded_day", "lab_course_count", "total_gap_hours",
 )
+RISK_FEATURE_LABELS: dict[str, str] = {
+    "is_irregular": "Irregular Student Standing",
+    "year_level": "Year Level",
+    "completed_count": "Completed Courses",
+    "enrolled_courses": "Enrolled Classes",
+    "total_units": "Total Enrolled Units",
+    "hard_error_count": "Urgent Schedule Conflicts",
+    "soft_error_count": "Comfort Warnings",
+    "long_gap_count": "Long Empty Wait Gaps",
+    "far_b2b_count": "Far Back-to-Back Walks",
+    "overloaded_days": "Overloaded Study Days",
+    "max_daily_units": "Peak Daily Unit Load",
+    "has_hard_error": "Has Any Urgent Conflict",
+    "has_long_gap": "Has Long Daily Wait",
+    "has_far_b2b": "Has Far Back-to-Back Walk",
+    "has_overloaded_day": "Has Heavy Daily Unit Load",
+    "lab_course_count": "Lab Classes Taken",
+    "total_gap_hours": "Weekly Idle Gap Hours",
+}
 
 
 def _clf_metrics(y_true: Any, y_pred: Any) -> dict[str, float]:
@@ -85,6 +105,8 @@ def train_and_evaluate_demand_model(
     df = _build_demand_dataframe(ordered)
     train_mask = (df["semester_id"] < latest_id) & (df["has_lag"] if len(ordered) >= 3 else True)
     train_df, test_df = df.loc[train_mask].copy(), df.loc[df["semester_id"] == latest_id].copy()
+    if train_df.empty or test_df.empty:
+        raise ValueError("Insufficient course rows across semesters to train and evaluate the demand model.")
 
     feats = list(DEMAND_FEATURES)
     pipe = Pipeline([("scaler", StandardScaler()), ("model", Ridge(alpha=1.0, random_state=seed))])
@@ -125,6 +147,7 @@ def train_and_evaluate_demand_model(
 def _extract_semester_student_rows(schedule: SemesterSchedule) -> list[dict[str, Any]]:
     sem_id = int(schedule.semester_id)
     course_units = {c.course_id: int(c.units) for c in schedule.courses}
+    course_lab = {c.course_id: bool(c.requires_lab) for c in schedule.courses}
     detected = check_schedule(schedule)
     sev_c = Counter((e.entity_id, e.severity) for e in detected)
     cat_c = Counter((e.entity_id, e.category) for e in detected)
@@ -138,38 +161,96 @@ def _extract_semester_student_rows(schedule: SemesterSchedule) -> list[dict[str,
     for st in schedule.students:
         sid, enrolled = st.student_id, secs_by_stu[st.student_id]
         units_by_day: Counter[str] = Counter()
+        by_day_slots: dict[str, list[tuple[int, int]]] = {}
+        lab_cnt = 0
         for sec in enrolled:
-            units_by_day[sec.day] += course_units[sec.course_id]
+            units_by_day[sec.day] += course_units.get(sec.course_id, 0)
+            by_day_slots.setdefault(sec.day, []).append((int(sec.start_hour), int(sec.end_hour)))
+            if course_lab.get(sec.course_id, False):
+                lab_cnt += 1
+        total_gap_h = 0
+        for slots in by_day_slots.values():
+            ordered_s = sorted(slots)
+            for (_, e1), (s2, _) in zip(ordered_s, ordered_s[1:]):
+                if s2 > e1:
+                    total_gap_h += s2 - e1
+        hc, lg, fb, od = sev_c[(sid, "hard")], cat_c[(sid, "long_empty_gap")], cat_c[(sid, "far_apart_back_to_back")], cat_c[(sid, "excessive_daily_units")]
         rows.append({
             "semester_id": sem_id, "student_id": sid, "is_irregular": int(bool(st.is_irregular)),
             "year_level": int(st.year_level), "completed_count": len(st.completed_courses),
             "enrolled_courses": len(enrolled), "total_units": sum(units_by_day.values()),
-            "hard_error_count": sev_c[(sid, "hard")], "soft_error_count": sev_c[(sid, "soft")],
-            "long_gap_count": cat_c[(sid, "long_empty_gap")], "far_b2b_count": cat_c[(sid, "far_apart_back_to_back")],
-            "overloaded_days": cat_c[(sid, "excessive_daily_units")],
+            "hard_error_count": hc, "soft_error_count": sev_c[(sid, "soft")],
+            "long_gap_count": lg, "far_b2b_count": fb, "overloaded_days": od,
             "max_daily_units": max(units_by_day.values(), default=0),
+            "has_hard_error": int(hc > 0), "has_long_gap": int(lg > 0),
+            "has_far_b2b": int(fb > 0), "has_overloaded_day": int(od > 0),
+            "lab_course_count": lab_cnt, "total_gap_hours": total_gap_h,
             "actual_outcome": int(schedule.student_outcomes.get(sid, 0)),
         })
     return rows
 
 
 def train_and_evaluate_risk_model(
-    semesters: list[SemesterSchedule], seed: int = 42, risk_threshold: float = 0.5,
+    semesters: list[SemesterSchedule], seed: int = 42, risk_threshold: float | None = None,
 ) -> dict[str, Any]:
     """Train a temporal student drop/delay risk classifier on earlier semesters and evaluate on the latest."""
     ordered, latest_id = _validate_and_order_semesters(semesters)
     train_df = pd.DataFrame([r for s in ordered if int(s.semester_id) < latest_id for r in _extract_semester_student_rows(s)])
     test_df = pd.DataFrame([r for s in ordered if int(s.semester_id) == latest_id for r in _extract_semester_student_rows(s)])
+    if train_df.empty or test_df.empty:
+        raise ValueError("Insufficient student records across semesters to train and evaluate the risk model.")
 
     feats = list(RISK_FEATURES)
-    pipe = Pipeline([
-        ("scaler", StandardScaler()),
-        ("model", LogisticRegression(alpha=10.0, max_iter=1000, class_weight="balanced", random_state=seed)),
-    ])
-    pipe.fit(train_df[feats].to_numpy(dtype=float), train_df["actual_outcome"].to_numpy(dtype=int))
+    y_train = train_df["actual_outcome"].to_numpy(dtype=int)
     y_test = test_df["actual_outcome"].to_numpy(dtype=int)
-    y_prob = pipe.predict_proba(test_df[feats].to_numpy(dtype=float))[:, 1]
-    y_pred = (y_prob >= risk_threshold).astype(int)
+    unique_classes = sorted(set(y_train.tolist()))
+    feature_drivers: list[dict[str, Any]] = []
+    chosen_threshold = 0.5 if risk_threshold is None else float(risk_threshold)
+
+    if len(unique_classes) < 2:
+        prior_prob = float(unique_classes[0]) if unique_classes else 0.0
+        y_prob = np.full(len(test_df), prior_prob, dtype=float)
+    else:
+        import inspect
+        lr_params = inspect.signature(LogisticRegression.__init__).parameters
+        lr_kwargs: dict[str, Any] = {"max_iter": 1000, "class_weight": "balanced", "random_state": seed}
+        if "alpha" in lr_params:
+            lr_kwargs["alpha"] = 25.0
+        else:
+            lr_kwargs["C"] = 0.04
+        pipe = Pipeline([
+            ("scaler", StandardScaler()),
+            ("model", LogisticRegression(**lr_kwargs)),
+        ])
+        x_train = train_df[feats].to_numpy(dtype=float)
+        pipe.fit(x_train, y_train)
+        if risk_threshold is None:
+            # Tune decision threshold strictly on training probabilities (zero test leakage)
+            tr_probs = pipe.predict_proba(x_train)[:, 1]
+            best_th, best_f1 = 0.5, -1.0
+            for cand_th in np.linspace(0.35, 0.75, 17):
+                f1_val = float(f1_score(y_train, (tr_probs >= cand_th).astype(int), zero_division=0.0))
+                if f1_val > best_f1:
+                    best_f1, best_th = f1_val, float(cand_th)
+            chosen_threshold = round(best_th, 3)
+
+        coefs = pipe.named_steps["model"].coef_[0]
+        max_abs = float(np.max(np.abs(coefs))) or 1.0
+        feature_drivers = sorted(
+            [
+                {
+                    "feature": f,
+                    "label": RISK_FEATURE_LABELS.get(f, f.replace("_", " ").title()),
+                    "weight": round(float(c), 4),
+                    "importance_pct": round(abs(float(c)) / max_abs * 100.0, 1),
+                    "direction": "Increases Risk" if float(c) >= 0 else "Protective",
+                }
+                for f, c in zip(feats, coefs)
+            ],
+            key=lambda d: (-d["importance_pct"], d["feature"]),
+        )[:6]
+        y_prob = pipe.predict_proba(test_df[feats].to_numpy(dtype=float))[:, 1]
+    y_pred = (y_prob >= chosen_threshold).astype(int)
 
     predictions = sorted(
         (
@@ -187,7 +268,8 @@ def train_and_evaluate_risk_model(
     return {
         "model_name": "LogisticRegression",
         "train_semesters": sorted(int(s) for s in train_df["semester_id"].unique().tolist()),
-        "test_semester": int(latest_id), "feature_names": feats, "risk_threshold": float(risk_threshold),
+        "test_semester": int(latest_id), "feature_names": feats, "risk_threshold": float(chosen_threshold),
+        "feature_drivers": feature_drivers,
         "metrics": {**_clf_metrics(y_test, y_pred), "roc_auc": roc_auc}, "predictions": predictions,
     }
 
@@ -200,8 +282,8 @@ def run_ml_pipeline(
     risk_rep = train_and_evaluate_risk_model(semesters, seed=seed)
     combined: dict[str, Any] = {"seed": int(seed), "demand_model": demand_rep, "risk_model": risk_rep}
     if output_path is not None:
-        out_file = Path(output_path)
-        out_file.parent.mkdir(parents=True, exist_ok=True)
+        from src.config import atomic_write_text
+
         persisted = {
             "seed": int(seed),
             **{
@@ -212,5 +294,5 @@ def run_ml_pipeline(
                 for k, rep, n in (("demand_model", demand_rep, 10), ("risk_model", risk_rep, 20))
             },
         }
-        out_file.write_text(json.dumps(persisted, indent=2) + "\n", encoding="utf-8")
+        atomic_write_text(output_path, json.dumps(persisted, indent=2) + "\n")
     return combined

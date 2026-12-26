@@ -146,15 +146,18 @@ def get_floor_plan_snapshot(
 
 
 def _format_hover_text(row: pd.Series) -> str:
-    fmt = lambda vals: ", ".join(vals) if vals else "None"
+    import html as _html
+
+    esc = lambda v: _html.escape(str(v))
+    fmt = lambda vals: _html.escape(", ".join(str(x) for x in vals)) if vals else "None"
     return (
-        f"<b>{row['room_id']}</b> ({row['building']} Floor {row['floor']})<br>"
-        f"Type: {row['room_type']} | Status: {ROOM_STATUS_STYLES[row['status']]['label']}<br>"
+        f"<b>{esc(row['room_id'])}</b> ({esc(row['building'])} Floor {esc(row['floor'])})<br>"
+        f"Type: {esc(row['room_type'])} | Status: {esc(ROOM_STATUS_STYLES[row['status']]['label'])}<br>"
         f"Coordinates: ({row['x']:.1f}, {row['y']:.1f})<br>"
         f"Occupancy: {row['enrolled_count']}/{row['capacity']} ({row['utilization_pct']:.1f}%)<br>"
         f"Courses: {fmt(row['course_ids'])}<br>Sections: {fmt(row['section_ids'])}<br>"
         f"Instructors: {fmt(row['instructor_names'])}<br>Conflicts: {fmt(row['conflict_categories'])}<br>"
-        f"Details: {row['details']}"
+        f"Details: {esc(row['details'])}"
     )
 
 

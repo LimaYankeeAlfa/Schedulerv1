@@ -262,9 +262,11 @@ def encode_qr_matrix(text: str) -> list[list[bool]]:
     return best_grid
 
 
-def build_room_deep_link(room_id: str, base_url: str = "http://localhost:8501") -> str:
-    """Return a clean deep-link URL opening a specific classroom on the Campus Map."""
-    clean_base = (base_url or "http://localhost:8501").strip().rstrip("/")
+def build_room_deep_link(room_id: str, base_url: str | None = None) -> str:
+    """Return a clean validated http(s) deep-link URL opening a specific classroom on the Campus Map."""
+    from src.config import get_public_base_url, validate_http_url
+
+    clean_base = validate_http_url(base_url if base_url is not None else get_public_base_url())
     clean_room = str(room_id).strip()
     if not clean_room:
         raise ValueError("room_id must be non-empty.")
